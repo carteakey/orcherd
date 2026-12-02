@@ -862,19 +862,16 @@ fn exec_daemon_escalate(conn: &Connection, team_id: &str, now: &str, seat_ref: &
     let seat = resolve_seat(conn, team_id, seat_ref)?;
     let supervisor = find_supervisor_seat_name(conn, team_id)?;
 
-    if stop_reason == "budget_overrun" {
-        let ref_id = format!("budget:{}", dispatch_ref.unwrap_or(&seat.seat_id));
+    if matches!(stop_reason, "budget_overrun" | "unreported_idle") {
+        let prefix = if stop_reason == "budget_overrun" { "budget" } else { "unreported_idle" };
+        let ref_id = format!("{prefix}:{}", dispatch_ref.unwrap_or(&seat.seat_id));
+        let subject = if stop_reason == "budget_overrun" {
+            format!("Task budget overrun on '{}'", seat.name)
+        } else {
+            format!("Seat '{}' went idle without reporting back", seat.name)
+        };
         if seat.role != SeatRole::Supervisor && seat.name != supervisor {
-            write_dedup_escalation_inbox(
-                conn,
-                team_id,
-                &supervisor,
-                &seat.name,
-                &ref_id,
-                &format!("Task budget overrun on '{}'", seat.name),
-                detail,
-                now,
-            )?;
+            write_dedup_escalation_inbox(conn, team_id, &supervisor, &seat.name, &ref_id, &subject, detail, now)?;
         }
         return Ok(OpOutcome::simple(team_id, Some(ref_id), ReceiptData::Seat(Box::new(seat))));
     }

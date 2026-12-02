@@ -13,6 +13,10 @@ use std::{
 /// screen before the daemon escalates it as stalled.
 pub const STALL_AFTER: Duration = Duration::from_secs(5 * 60);
 
+/// How long a `working` seat with an active dispatch and `unread == 0` may show
+/// an unchanged screen before the daemon escalates it as stalled (#16).
+pub const ACTIVE_STALL_AFTER: Duration = Duration::from_secs(12 * 60);
+
 /// Minimum gap between `hc read` previews for the same seat so the 2 s daemon
 /// tick does not attach to every working terminal on every loop.
 pub const SAMPLE_EVERY: Duration = Duration::from_secs(30);
@@ -46,12 +50,27 @@ impl StallWatch {
         key: &(String, String),
         has_unread: bool,
         now: Instant,
+        read_hash: F,
+    ) -> bool
+    where
+        F: FnMut() -> Option<u64>,
+    {
+        self.observe_with_threshold(key, has_unread, STALL_AFTER, now, read_hash)
+    }
+
+    /// Observes a `working` seat at `now` with a caller-supplied stall threshold.
+    pub fn observe_with_threshold<F>(
+        &mut self,
+        key: &(String, String),
+        active: bool,
+        threshold: Duration,
+        now: Instant,
         mut read_hash: F,
     ) -> bool
     where
         F: FnMut() -> Option<u64>,
     {
-        if !has_unread {
+        if !active {
             self.entries.remove(key);
             return false;
         }
@@ -86,7 +105,7 @@ impl StallWatch {
                     return false;
                 }
                 if !entry.escalated
-                    && now.saturating_duration_since(entry.unchanged_since) >= STALL_AFTER
+                    && now.saturating_duration_since(entry.unchanged_since) >= threshold
                 {
                     entry.escalated = true;
                     true
@@ -132,6 +151,49 @@ impl StallWatch {
                     "seat `{}` reported `working` with an unchanged screen for over {} min while {unread_count} unread inbox item(s) wait; inspect with `orcherd seat read {}`",
                     seat.name,
                     STALL_AFTER.as_secs() / 60,
+                    seat.name,
+                ),
+            })
+            .with_team(&seat.team_id),
+        );
+        true
+    }
+
+    /// Checks a `working` seat with an active dispatch and `unread == 0` (#16),
+    /// escalating once with `stop_reason: "stalled"` past `ACTIVE_STALL_AFTER`.
+    pub fn check_active_working<F>(
+        &mut self,
+        store: &mut Store,
+        seat: &Seat,
+        dispatch_id: Option<String>,
+        task_id: &str,
+        now: Instant,
+        read_hash: F,
+    ) -> bool
+    where
+        F: FnMut() -> Option<u64>,
+    {
+        let key = (seat.team_id.clone(), seat.seat_id.clone());
+        if seat.role == SeatRole::Supervisor {
+            self.clear(&key);
+            return false;
+        }
+        if !self.observe_with_threshold(&key, true, ACTIVE_STALL_AFTER, now, read_hash) {
+            return false;
+        }
+        let actor = Actor::Human {
+            terminal: Some("orcherd-daemon".to_owned()),
+        };
+        let _ = store.apply(
+            &actor,
+            RequestEnvelope::new(Op::DaemonEscalate {
+                seat: seat.name.clone(),
+                dispatch_id,
+                stop_reason: "stalled".to_owned(),
+                detail: format!(
+                    "seat `{}` reported `working` with an unchanged screen for over {} min on active task `{task_id}`; inspect with `orcherd seat read {}`",
+                    seat.name,
+                    ACTIVE_STALL_AFTER.as_secs() / 60,
                     seat.name,
                 ),
             })
@@ -303,5 +365,43 @@ mod tests {
         }
         assert_eq!(samples, 0, "idle-inbox seats must not even be preview-sampled");
         assert!(supervisor_escalations(&store, &team_id).is_empty());
+    }
+
+    #[test]
+    fn active_working_stall_escalates_once_after_active_threshold() {
+        let (mut store, team_id, seat, disp_id) = setup_team();
+        let mut watch = StallWatch::default();
+        let t0 = Instant::now();
+        let frozen = hash_bytes(b"stuck 401 prompt");
+
+        assert!(!watch.check_active_working(
+            &mut store,
+            &seat,
+            Some(disp_id.clone()),
+            "task-1",
+            t0,
+            || Some(frozen),
+        ));
+        assert!(!watch.check_active_working(
+            &mut store,
+            &seat,
+            Some(disp_id.clone()),
+            "task-1",
+            t0 + super::ACTIVE_STALL_AFTER - Duration::from_secs(30),
+            || Some(frozen),
+        ));
+        assert!(supervisor_escalations(&store, &team_id).is_empty());
+
+        assert!(watch.check_active_working(
+            &mut store,
+            &seat,
+            Some(disp_id.clone()),
+            "task-1",
+            t0 + super::ACTIVE_STALL_AFTER,
+            || Some(frozen),
+        ));
+        let esc = supervisor_escalations(&store, &team_id);
+        assert_eq!(esc.len(), 1);
+        assert!(esc[0].body.contains("active task `task-1`"));
     }
 }

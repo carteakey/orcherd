@@ -56,9 +56,10 @@ Run `ORCHERD inbox` to read and mark-read your pending items:
 - **`notice` "Team frozen"**: stop. Finish or abandon the current step without starting anything new, report with `ORCHERD done` or `ORCHERD ask` if needed, then **end your turn** and wait for "Team unfrozen".
 - **`[Orcherd] keepalive:`** (opt-in supervisor cache keepalive): work is still in flight; run `ORCHERD status` only if the oldest dispatch looks overdue, otherwise acknowledge briefly and end your turn.
 - **`escalation` "Seat isn't taking its doorbell"**: the seat had unread items and refused its doorbell for over a minute. Check it with `ORCHERD seat read <seat> --lines 40` (often a dialog, a crashed harness, or a stuck status).
-- **`escalation` (`stop_reason: blocked | exited | lost | stalled`)**:
+- **`escalation` (`stop_reason: blocked | exited | lost | stalled | unreported_idle`)**:
   - `blocked`: `herdr-core` reported `StatusState::Blocked` (an auth or permission dialog in the worker's terminal). If it is an OAuth sign-in screen, ask the user to sign in once in that terminal; do not spawn duplicate workers that will hit the same screen.
-  - `stalled`: the seat had unread items and reported `working` with an unchanged screen for over 5 min. Inspect it with `ORCHERD seat read <seat> --lines 40` (often a failed turn whose status hook stayed `working`); Orcherd never types into it.
+  - `stalled`: the seat reported `working` with an unchanged screen for over 5 min (with unread items) or 12 min (on an active dispatch). Inspect it with `ORCHERD seat read <seat> --lines 40` (often a failed turn whose status hook stayed `working`); Orcherd never types into it.
+  - `unreported_idle`: the seat went `idle`/`done` mid-task or mid-review and did not call `done`, `ask`, or `verdict` even after an automatic nudge; the escalation includes a bounded tail of its terminal output.
   - `exited` or `lost`: Load `references/recovery-and-cleanup.md` before retrying or stopping.
 
 ## Task spec & completion report contract

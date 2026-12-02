@@ -12,6 +12,7 @@ macro_rules! out {
     ($($arg:tt)*) => { $crate::output::emit(&format!($($arg)*), false) };
 }
 
+pub mod active_watch;
 pub mod agent_argv;
 pub mod agy_trust;
 pub mod board;

@@ -131,8 +131,10 @@ pub struct RingBackoff {
     ready_terminals: BTreeSet<String>,
     /// Startup `blocked` notices waiting out `STARTUP_GRACE`, keyed by terminal address.
     pending_blocks: BTreeMap<String, (Instant, String)>,
-    /// Tracks `working` seats with frozen screens while unread inbox items wait (#8).
+    /// Tracks `working` seats with frozen screens while unread inbox items or active dispatches wait (#8, #16).
     stall: crate::stall::StallWatch,
+    /// Tracks non-supervisor seats that go `idle`/`done` mid-task or mid-review without reporting back (#16).
+    active: crate::active_watch::ActiveWatch,
     /// Tracks supervisor silence for optional prompt-cache keepalive pings (#15).
     pub(crate) keepalive: crate::keepalive::KeepaliveWatch,
     /// Throttles optional `.orcherd.toml` archive retention sweeps (#2).
@@ -152,10 +154,15 @@ impl RingBackoff {
         self.escalated.insert(key.clone())
     }
 
-    fn clear(&mut self, key: &(String, String)) {
+    fn clear_delivery(&mut self, key: &(String, String)) {
         self.refused_since.remove(key);
         self.escalated.remove(key);
+    }
+
+    fn clear(&mut self, key: &(String, String)) {
+        self.clear_delivery(key);
         self.stall.clear(key);
+        self.active.clear(key);
     }
 
     fn mark_ready(&mut self, terminal: &str) {
@@ -442,22 +449,41 @@ pub fn tick_once(
                 .list_undelivered_inbox(&team_id, &seat.name)
                 .map_err(|e| format!("failed listing undelivered inbox: {e}"))?;
             if undelivered.is_empty() {
-                backoff.clear(&key);
-                if seat.role == SeatRole::Supervisor
-                    && let Some(core) = core
-                {
-                    backoff.keepalive.maybe_ping(
-                        &proj,
-                        seat,
-                        project_cfg.keepalive_interval(&seat.name),
-                        false,
-                        listed_terminals.as_deref(),
-                        core,
-                        tick_now,
-                    );
+                backoff.clear_delivery(&key);
+                if let Some(core) = core {
+                    if seat.role == SeatRole::Supervisor {
+                        backoff.stall.clear(&key);
+                        backoff.active.clear(&key);
+                        backoff.keepalive.maybe_ping(
+                            &proj,
+                            seat,
+                            project_cfg.keepalive_interval(&seat.name),
+                            false,
+                            listed_terminals.as_deref(),
+                            core,
+                            tick_now,
+                        );
+                    } else {
+                        let record = listed_terminals.as_ref().and_then(|terms| {
+                            terms
+                                .iter()
+                                .find(|r| r.address == target_address || r.address == *terminal)
+                        });
+                        backoff.active.tick_seat(
+                            &mut backoff.stall,
+                            store,
+                            core,
+                            &proj,
+                            seat,
+                            &target_address,
+                            record,
+                            tick_now,
+                        );
+                    }
                 }
                 continue;
             }
+            backoff.active.clear(&key);
             let Some(latest) = undelivered.last() else {
                 continue;
             };
