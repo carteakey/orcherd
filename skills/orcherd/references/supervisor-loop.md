@@ -1,4 +1,22 @@
-# Supervisor loop, DAGs, and tiered review
+# Supervisor loop, token economics, DAGs, and tiered review
+
+Pairing one expensive supervisor with cheap or specialized workers saves tokens **only when the supervisor stays thin**. Every file, log, or diff pulled into the supervisor's context is paid on every subsequent turn.
+
+## Thin supervisor loop
+
+- **No polling**: Never run cron sweeps or `seat read` loops. Dispatch work, check the pre-idle invariant, and end your turn—`orcherd daemon` wakes you on doorbells.
+- **Act on doorbells**: On every wake, run `ORCHERD inbox`, resolve questions/verdicts/escalations, dispatch newly ready tasks (`ORCHERD task list --ready`), and end your turn.
+- **One task per fresh worker context**: Give each task a tight brief (owned files, constraints, exact verification commands, stop rule). Keep seats warm for OAuth reuse, or launch a fresh session when context has grown stale rather than letting a "first slice" sprawl across unrelated issues.
+- **Keep prompt cache warm when long work is in flight**: For long-running worker tasks (20–40+ min), configure `[team] supervisor_keepalive_minutes = 12` (or `[seats.<name>] keepalive_minutes = 4` for 5-min caches) in `.orcherd.toml`. The daemon pings only while active dispatches, in-progress/review tasks, or pending gates exist—never when idle or frozen. On a `[Orcherd] keepalive:` ping, check `ORCHERD status` only if the oldest dispatch looks overdue; otherwise acknowledge in one short line.
+- **Pre-idle check**: Before ending your turn, confirm every idle worker seat either holds an active dispatch or no `ready` tasks remain.
+
+## Delegate diagnosis (keep heavy reads out of supervisor context)
+
+Do **not** read large source trees, multi-hundred-line build logs, or long terminal scrollbacks directly into the supervisor's context to diagnose a failure.
+
+- Dispatch a cheap worker or planner seat (`--worktree current` for read-only inspection) with a single focused question, the exact file paths or command to inspect, and an expected 5–10 line answer via `ORCHERD done --result-file <path>`.
+- Only inspect a pane yourself with `ORCHERD seat read <seat> --lines 40` when a `blocked` or `stalled` escalation arrives and you need to identify the dialog or error line.
+- Never write worker code or switch branches in a shared checkout while other seats are active; delegate fixes back to a worker in its own child worktree.
 
 ## Task DAGs
 
@@ -14,32 +32,35 @@ ORCHERD task list --ready --json
 On every supervisor wake:
 1. Run `ORCHERD inbox` to process completions, verdicts, questions, and escalations.
 2. Run `ORCHERD task list --ready` and assign or `spawn` every newly unblocked task onto an idle worker seat.
-3. Run the **pre-idle check**: before ending your turn, confirm every idle worker seat either holds an active dispatch or there are no `ready` tasks remaining. Then end your turn.
+3. Run the **pre-idle check**: confirm every idle worker seat either holds an active dispatch or there are no `ready` tasks remaining, then end your turn.
 
 ## Tiered review (`super` + `vicesuper` / `gauntlet`)
 
-Pairing one supervisor with cheaper or specialized builders saves tokens only when the supervisor stays thin:
+Match review depth to risk so supervisor and reviewer tokens go where bugs hide:
 
-1. **Assign a dedicated `reviewer_seat` (`--reviewer vicesuper` or `--reviewer gauntlet`)** on tasks that touch high-risk surfaces (storage schemas, wire protocols, delivery loops, security, or media cuts requiring blind QA).
-   - Orcherd enforces **reviewer blindness**: `reviewer_seat` cannot equal `assignee_seat`.
-   - When the worker runs `ORCHERD done --result-file ...`, the task moves to `review` and Orcherd wakes the `reviewer_seat` automatically.
-2. **Reviewer action**:
-   - **Gate the exact commit hash, not a dirty working tree**: Inspect `git show <sha>` (or check out `<sha>` in a clean worktree) and reproduce the claimed fix rather than trusting report prose.
-   - The reviewer posts:
-     ```text
-     ORCHERD verdict <task_id> --verdict pass|fix|escalate --body-file review.md
-     ```
-   - `fix` sends numbered fix notes directly back to the worker seat, copies you, and increments `review_round`. Owner-directed rounds after a PASS go through `ORCHERD task reopen <task_id> --spec-file <path>`, which keeps the count.
-   - `pass` wakes the supervisor to land or ship.
-   - **Negative results count**: When an experiment proves an approach is slower or worse, record the measured numbers in a finding and close the task cleanly.
-3. **Low-risk surfaces** (docs, isolated tests, help text): omit `--reviewer` and verify directly from the worker's structured completion report plus green CI checks.
+| Surface | Review tier | How to verify |
+| --- | --- | --- |
+| **High-risk**: storage schema/migrations, wake/doorbell delivery, wire protocols, auth/security, destructive git/FS ops, media cuts requiring blind QA | **Full diff / blind review** (`--reviewer vicesuper` or `--reviewer gauntlet`) | Reviewer inspects `git show <sha>` (or a clean worktree at `<sha>`), reproduces the claim, and posts `ORCHERD verdict <task_id> --verdict pass\|fix\|escalate`. |
+| **Low-risk**: isolated unit tests, docs, CLI help text, copy edits, pure refactors with unchanged contracts | **Gate + report review** (omit `--reviewer`) | Supervisor verifies green test/lint gates and the structured `--result-file` report (branch, SHA, diffstat, exact commands & pass counts, what was not run, risks). |
+
+Rules for blind review:
+1. **Enforced blindness**: Orcherd rejects any assignment or verdict where `reviewer_seat == assignee_seat`.
+2. **Automatic routing**: When the worker runs `ORCHERD done --result-file ...`, the task moves to `review` and Orcherd wakes `reviewer_seat` automatically.
+3. **Gate the exact commit SHA, not a dirty tree**: Inspect `git show <sha>` or check out `<sha>` in a clean worktree—never trust report prose alone on high-risk surfaces.
+4. **Verdict outcomes**:
+   ```text
+   ORCHERD verdict <task_id> --verdict pass|fix|escalate --body-file review.md
+   ```
+   - `fix` sends numbered fix notes directly back to the worker seat, copies the supervisor, and increments `review_round` (auto-escalating on round 3). Owner-directed follow-ups after a `pass` go through `ORCHERD task reopen <task_id> --spec-file <path>`, which preserves `review_round`.
+   - `pass` unblocks dependent DAG tasks and wakes the supervisor to land or ship.
+   - **Negative results count**: When an experiment proves an approach is slower or worse, record the measured numbers in a finding and close the task cleanly instead of spinning extra rounds.
 
 ## Commit, push, and landing authority
 
 | Role | Authority |
 | --- | --- |
 | **Worker** | Works on a task branch or child worktree. Never commits to `main`, pushes to remotes, or opens PRs unless the supervisor posts `--kind authorized` (`AUTHORIZED: push <branch>`). |
-| **Reviewer** | Read-only verification in the worker's worktree (`--worktree path:<dir>`) or git ref. Posts `verdict --verdict pass|fix|escalate`; never merges. |
+| **Reviewer** | Read-only verification in the worker's worktree (`--worktree path:<dir>`) or git ref. Posts `verdict --verdict pass\|fix\|escalate`; never merges. |
 | **Supervisor** | Authors briefs, resolves `ask` gates, verifies git ancestry and CI, posts `AUTHORIZED: push`, and fast-forwards reviewed branches onto `main`. |
 | **Human Owner** | Owns release tags, production deploys, external publishing, and `ORCHERD approve` for roster removals or role handoffs. |
 

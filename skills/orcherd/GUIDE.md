@@ -54,6 +54,7 @@ Run `ORCHERD inbox` to read and mark-read your pending items:
   - `fix`: Orcherd already returned the task to `in_progress` and rang the builder seat with the numbered fix round; your copy says `(sent to <seat>)`. Record the FIX now, don't wait for the fixes.
   - `escalate`: Three failed review rounds or a hard blocker—surface the options to the user.
 - **`notice` "Team frozen"**: stop. Finish or abandon the current step without starting anything new, report with `ORCHERD done` or `ORCHERD ask` if needed, then **end your turn** and wait for "Team unfrozen".
+- **`[Orcherd] keepalive:`** (opt-in supervisor cache keepalive): work is still in flight; run `ORCHERD status` only if the oldest dispatch looks overdue, otherwise acknowledge briefly and end your turn.
 - **`escalation` "Seat isn't taking its doorbell"**: the seat had unread items and refused its doorbell for over a minute. Check it with `ORCHERD seat read <seat> --lines 40` (often a dialog, a crashed harness, or a stuck status).
 - **`escalation` (`stop_reason: blocked | exited | lost | stalled`)**:
   - `blocked`: `herdr-core` reported `StatusState::Blocked` (an auth or permission dialog in the worker's terminal). If it is an OAuth sign-in screen, ask the user to sign in once in that terminal; do not spawn duplicate workers that will hit the same screen.
