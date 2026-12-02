@@ -79,7 +79,8 @@ fn init_creates_team_locally_even_with_live_control_sock_and_empty_store() {
     let store = Store::open(state_dir.join("store.sqlite3")).unwrap();
     let team = store.resolve_team(Some("somalog-v3")).unwrap();
     assert_eq!(team.team_id, team_id);
-    assert_eq!(team.workspace_root, repo.display().to_string());
+    let expected_repo = fs::canonicalize(&repo).unwrap_or(repo);
+    assert_eq!(team.workspace_root, expected_repo.display().to_string());
 }
 
 #[cfg(unix)]

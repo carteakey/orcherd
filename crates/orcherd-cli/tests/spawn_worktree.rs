@@ -128,8 +128,9 @@ mod unix {
     impl Harness {
         fn new() -> Self {
             let tmp = TempDir::new().unwrap();
-            let (repo, state_dir) = (tmp.path().join("repo"), tmp.path().join("state"));
-            fs::create_dir_all(&repo).unwrap();
+            let (repo_raw, state_dir) = (tmp.path().join("repo"), tmp.path().join("state"));
+            fs::create_dir_all(&repo_raw).unwrap();
+            let repo = fs::canonicalize(&repo_raw).unwrap_or(repo_raw);
             fs::write(repo.join("README.md"), "hello\n").unwrap();
             for args in [&["init", "--initial-branch=main"][..], &["add", "README.md"][..], &["commit", "-m", "init"][..]] {
                 let out = Command::new("git").current_dir(&repo)

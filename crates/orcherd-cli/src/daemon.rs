@@ -371,11 +371,13 @@ pub fn tick_once(
             if seat.paused_at.is_some() {
                 continue;
             }
+            let key = (team_id.clone(), seat.seat_id.clone());
             let Address::Core {
                 ref machine,
                 ref terminal,
             } = seat.address
             else {
+                backoff.clear(&key);
                 continue;
             };
             let target_address = match machine {
@@ -387,7 +389,7 @@ pub fn tick_once(
                 .list_undelivered_inbox(&team_id, &seat.name)
                 .map_err(|e| format!("failed listing undelivered inbox: {e}"))?;
             if undelivered.is_empty() {
-                backoff.clear(&(team_id.clone(), seat.seat_id.clone()));
+                backoff.clear(&key);
                 continue;
             }
             let Some(latest) = undelivered.last() else {
@@ -400,12 +402,21 @@ pub fn tick_once(
                 continue;
             };
 
-            let key = (team_id.clone(), seat.seat_id.clone());
             let record = listed_terminals.as_ref().and_then(|terms| {
                 terms
                     .iter()
                     .find(|r| r.address == target_address || r.address == *terminal)
             });
+
+            // A seat with no live terminal and no active dispatch is stopped/closed (#14):
+            // leave unread notices waiting for the next `spawn` instead of escalating.
+            if listed_terminals.is_some()
+                && record.is_none()
+                && active_dispatch_for_seat(&proj, &seat.seat_id).is_none()
+            {
+                backoff.clear(&key);
+                continue;
+            }
 
             // Verify via herdr-core that the agent is still in front (SPEC.md §5.1).
             // Escalate once per stall: each escalation settles the dispatch as failed.

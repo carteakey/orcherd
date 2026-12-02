@@ -857,10 +857,14 @@ fn exec_daemon_record_doorbell(conn: &Connection, team_id: &str, now: &str, seat
 
     if matches!(outcome, DoorbellOutcome::Confirmed | DoorbellOutcome::Unconfirmed) {
         conn.execute("UPDATE inbox SET delivered_at = COALESCE(delivered_at, ?1) WHERE team_id = ?2 AND to_seat = ?3 AND seq <= ?4", params![now, team_id, seat.name, rung_through_seq])?;
-    } else if matches!(outcome, DoorbellOutcome::StatusMismatch | DoorbellOutcome::Unreachable) {
+    } else if matches!(outcome, DoorbellOutcome::StatusMismatch | DoorbellOutcome::Unreachable)
+        && seat.address.is_bound()
+    {
         // The daemon records these only after a seat has refused its doorbell for a while,
         // so this is the supervisor's one notice that a handoff is stuck. Blocked escalations
         // go through `DaemonEscalate` alone so one block never produces two inbox rows.
+        // Stopped/unbound seats (`Address::None`) have no terminal to ring; their unread
+        // items wait quietly for the next `spawn` (#14).
         let supervisor = find_supervisor_seat_name(conn, team_id)?;
         if seat.role != SeatRole::Supervisor && seat.name != supervisor {
             write_dedup_escalation_inbox(

@@ -413,3 +413,156 @@ fn seat_stop_and_release_validate_before_killing_and_kill_exact_resolved_termina
     let w1 = proj.seats.iter().find(|s| s.name == "w1").unwrap();
     assert_eq!(w1.address, Address::None);
 }
+
+#[cfg(unix)]
+#[test]
+fn daemon_skips_stopped_and_dead_idle_seats_without_ringing_or_escalating() {
+    use crate::daemon::{RingBackoff, tick_once};
+    use orcherd_hc::{
+        Core, Endpoint, Method,
+        frame::{Decoder, Kind, encode},
+    };
+    use serde_json::{Value, json};
+    use std::{
+        io::{BufRead, BufReader, Read, Write},
+        os::unix::net::UnixListener,
+        sync::{Arc, Mutex},
+        thread,
+    };
+
+    let tmp = TempDir::new().unwrap();
+    let sock = tmp.path().join("hc.sock");
+    let listener = UnixListener::bind(&sock).unwrap();
+    let sent_calls: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let sent_clone = Arc::clone(&sent_calls);
+
+    let server = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(stream);
+        if reader.read_line(&mut String::new()).unwrap_or(0) == 0 {
+            return;
+        }
+        let methods: Vec<&str> = Method::ALL.iter().map(|m| m.as_str()).collect();
+        let hello = json!({
+            "jsonrpc": "2.0", "id": 0,
+            "result": {
+                "generation": 1, "version": "0.1.15", "framed": true, "features": [],
+                "core": { "id": "fake-core", "name": "test-host" }, "methods": methods,
+            }
+        });
+        let mut hello_bytes = serde_json::to_vec(&hello).unwrap();
+        hello_bytes.push(b'\n');
+        let _ = reader.get_mut().write_all(&hello_bytes);
+
+        let (mut decoder, mut buf) = (Decoder::default(), [0u8; 4096]);
+        loop {
+            while let Ok(Some(f)) = decoder.next_frame() {
+                if f.channel != 0 || f.kind != Kind::Data {
+                    continue;
+                }
+                let Ok(req) = serde_json::from_slice::<Value>(&f.payload) else {
+                    continue;
+                };
+                let method = req["method"].as_str().unwrap_or("");
+                let reply = match method {
+                    "terminal.list" => json!({ "jsonrpc": "2.0", "id": req["id"], "result": { "terminals": [] } }),
+                    "doc.get" => json!({ "jsonrpc": "2.0", "id": req["id"], "result": { "name": "d", "value": null, "version": 0 } }),
+                    "doc.set" => json!({ "jsonrpc": "2.0", "id": req["id"], "result": { "version": 1 } }),
+                    "terminal.send" => {
+                        let term = req["params"]["terminal"].as_str().unwrap_or("").to_owned();
+                        sent_clone.lock().unwrap().push(term);
+                        json!({ "jsonrpc": "2.0", "id": req["id"], "error": { "code": -32000, "message": "not found" } })
+                    }
+                    _ => json!({ "jsonrpc": "2.0", "id": req["id"], "result": {} }),
+                };
+                let wire = encode(0, Kind::Data, &serde_json::to_vec(&reply).unwrap()).unwrap();
+                if reader.get_mut().write_all(&wire).is_err() {
+                    return;
+                }
+            }
+            match reader.read(&mut buf) {
+                Ok(0) | Err(_) => return,
+                Ok(n) => decoder.push(&buf[..n]),
+            }
+        }
+    });
+
+    let core = Core::connect(&Endpoint {
+        socket: sock,
+        session: "test".to_owned(),
+    })
+    .unwrap();
+    let mut store = Store::open_in_memory().unwrap();
+    let human = Actor::Human { terminal: None };
+    let team_id = store
+        .apply(
+            &human,
+            RequestEnvelope::new(Op::Init {
+                name: "crew".to_owned(),
+                template: Some(TemplateKind::Small),
+                goal: Some("Stopped seat quiet".to_owned()),
+                workspace_root: "/tmp/crew".to_owned(),
+                bootstrap_symlinks: Vec::new(),
+                bootstrap_copies: Vec::new(),
+            }),
+        )
+        .unwrap()
+        .team_id;
+
+    // `w1` is stopped cleanly (`Address::None`). `w2` has a stale terminal address from a
+    // closed tab and no active dispatch. Both receive a team notice.
+    let _ = spawn_seat(&mut store, &team_id, "w1", "t1");
+    store
+        .apply(
+            &human,
+            RequestEnvelope::new(Op::SeatStop {
+                target: "w1".to_owned(),
+                reason: Some("done".to_owned()),
+            })
+            .with_team(&team_id),
+        )
+        .unwrap();
+    store
+        .apply(
+            &human,
+            RequestEnvelope::new(Op::SeatRebind {
+                seat: "w2".to_owned(),
+                address: Address::Core {
+                    machine: None,
+                    terminal: "t-stale".to_owned(),
+                },
+            })
+            .with_team(&team_id),
+        )
+        .unwrap();
+    store
+        .apply(
+            &human,
+            RequestEnvelope::new(Op::Send {
+                to: "@workers".to_owned(),
+                subject: "Bulletin".to_owned(),
+                body: "FYI update".to_owned(),
+            })
+            .with_team(&team_id),
+        )
+        .unwrap();
+
+    let mut backoff = RingBackoff::default();
+    let delivered = tick_once(&mut store, Some(&core), &mut backoff).unwrap();
+    assert_eq!(delivered, 0);
+    assert!(
+        sent_calls.lock().unwrap().is_empty(),
+        "daemon must not ring stopped or dead-idle seats: {:?}",
+        *sent_calls.lock().unwrap()
+    );
+    let sup_escalations: Vec<_> = store
+        .list_undelivered_inbox(&team_id, "super")
+        .unwrap()
+        .into_iter()
+        .filter(|i| i.kind == InboxKind::Escalation)
+        .collect();
+    assert!(sup_escalations.is_empty(), "unexpected escalations: {sup_escalations:?}");
+
+    drop(core);
+    let _ = server.join();
+}

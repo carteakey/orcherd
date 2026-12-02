@@ -6,7 +6,7 @@
 use tempfile::tempdir;
 
 use crate::{
-    Actor, DispatchState, DoneOutcome, DoorbellOutcome, Error, InboxKind, Op, ReceiptData,
+    Actor, Address, DispatchState, DoneOutcome, DoorbellOutcome, Error, InboxKind, Op, ReceiptData,
     RequestEnvelope, Store, Task, TaskStatus, TemplateKind, VerdictKind,
 };
 
@@ -903,4 +903,67 @@ fn task_assign_skips_inbox_while_pending_and_assign_spawn_refuse_finished_tasks(
         };
         assert_eq!(unchanged.status, terminal);
     }
+}
+
+#[test]
+fn stopped_seat_with_none_address_never_raises_doorbell_escalation() {
+    let (_dir, mut store, team_id) = team();
+    // `zcode1` starts unbound (`Address::None`); sending it a notice and recording an
+    // unreachable doorbell (e.g. racing with `seat stop`) must not escalate to `super`.
+    store
+        .apply(
+            &seat("super"),
+            RequestEnvelope::new(Op::Send {
+                to: "zcode1".to_string(),
+                subject: "Heads up".to_string(),
+                body: "Waiting for next spawn.".to_string(),
+            }),
+        )
+        .unwrap();
+    store
+        .apply(
+            &human(),
+            RequestEnvelope::new(Op::DaemonRecordDoorbell {
+                seat: "zcode1".to_string(),
+                rung_through_seq: 1,
+                outcome: DoorbellOutcome::Unreachable,
+            }),
+        )
+        .unwrap();
+    let sup_inbox = store.list_undelivered_inbox(&team_id, "super").unwrap();
+    assert!(
+        sup_inbox.iter().all(|i| i.kind != InboxKind::Escalation),
+        "stopped seat must not escalate doorbell refusal: {sup_inbox:?}"
+    );
+
+    // Once bound to a live terminal, an unreachable doorbell still escalates once.
+    store
+        .apply(
+            &human(),
+            RequestEnvelope::new(Op::SeatRebind {
+                seat: "zcode1".to_string(),
+                address: Address::Core {
+                    machine: None,
+                    terminal: "t9".to_string(),
+                },
+            }),
+        )
+        .unwrap();
+    store
+        .apply(
+            &human(),
+            RequestEnvelope::new(Op::DaemonRecordDoorbell {
+                seat: "zcode1".to_string(),
+                rung_through_seq: 1,
+                outcome: DoorbellOutcome::Unreachable,
+            }),
+        )
+        .unwrap();
+    let sup_inbox_after = store.list_undelivered_inbox(&team_id, "super").unwrap();
+    assert!(
+        sup_inbox_after
+            .iter()
+            .any(|i| i.kind == InboxKind::Escalation && i.subject.contains("isn't taking its doorbell")),
+        "bound seat should still escalate refused doorbell: {sup_inbox_after:?}"
+    );
 }

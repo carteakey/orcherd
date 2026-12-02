@@ -881,6 +881,18 @@ fn a_stuck_doorbell_escalates_to_the_supervisor_once_and_stays_undelivered() {
             }),
         )
         .unwrap();
+    store
+        .apply(
+            &human(),
+            RequestEnvelope::new(Op::SeatRebind {
+                seat: "zcode1".to_string(),
+                address: Address::Core {
+                    machine: None,
+                    terminal: "t1".to_string(),
+                },
+            }),
+        )
+        .unwrap();
     let seq = store.list_undelivered_inbox(&team_id, "zcode1").unwrap()[0].seq;
 
     let escalations = |store: &mut Store| {
