@@ -199,6 +199,78 @@ pub(super) fn exec_seat_resume(
     ))
 }
 
+/// Registers or rebinds a lightweight addressable participant (such as a remote
+/// peer director connecting over `orcherd tunnel`) to a live terminal address so
+/// `orcherd send --to <name>` rings them back via `orcherd daemon` (#21).
+pub(super) fn exec_seat_register(
+    conn: &Connection,
+    team_id: &str,
+    now: &str,
+    seat: &str,
+    role: Option<SeatRole>,
+    agent: Option<&str>,
+    address: &Address,
+) -> Result<OpOutcome> {
+    let clean = seat.trim().trim_start_matches('@');
+    if clean.is_empty() || clean.chars().any(char::is_whitespace) {
+        return Err(Error::validation(
+            "`seat register` requires a non-empty seat name without whitespace",
+        ));
+    }
+    if !address.is_bound() {
+        return Err(Error::validation(
+            "`seat register` requires a bound terminal address (`--terminal <id>`)",
+        ));
+    }
+    let (addr_kind, addr_machine, addr_term) = address.to_db_columns();
+    let existing = resolve_seat(conn, team_id, clean).ok();
+
+    if role == Some(SeatRole::Supervisor) {
+        let current_sup = crate::store::find_supervisor_seat_name(conn, team_id).ok();
+        if let Some(sup_name) = current_sup
+            && existing.as_ref().is_none_or(|s| s.name != sup_name)
+        {
+            return Err(Error::PermissionDenied(format!(
+                "team already has supervisor '{sup_name}'; use `orcherd seat handoff` and `orcherd approve` to transfer supervisor role"
+            )));
+        }
+    }
+
+    let seat_id = if let Some(existing) = existing {
+        let next_role = role.unwrap_or(existing.role).as_str();
+        let next_agent = agent
+            .map(str::trim)
+            .filter(|a| !a.is_empty())
+            .unwrap_or(existing.agent.as_str());
+        conn.execute(
+            "UPDATE seats SET role = ?1, agent = ?2, address_kind = ?3, address_machine = ?4, address_terminal = ?5, updated_at = ?6 WHERE team_id = ?7 AND seat_id = ?8",
+            params![next_role, next_agent, addr_kind, addr_machine, addr_term, now, team_id, existing.seat_id],
+        )?;
+        existing.seat_id
+    } else {
+        let seat_id = crate::store::new_id("seat");
+        let role_str = role.unwrap_or(SeatRole::Peer).as_str();
+        let agent_str = agent
+            .map(str::trim)
+            .filter(|a| !a.is_empty())
+            .unwrap_or("peer");
+        conn.execute(
+            "INSERT INTO seats (seat_id, team_id, name, role, agent, address_kind, address_machine, address_terminal, keep_open, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, ?9, ?9)",
+            params![seat_id, team_id, clean, role_str, agent_str, addr_kind, addr_machine, addr_term, now],
+        )?;
+        seat_id
+    };
+
+    let updated = resolve_seat(conn, team_id, &seat_id)?;
+    Ok(OpOutcome {
+        team_id: team_id.to_string(),
+        ref_id: Some(updated.seat_id.clone()),
+        next: Some(format!("Send messages with: orcherd send --to {}", updated.name)),
+        audit_detail: None,
+        data: ReceiptData::Seat(Box::new(updated)),
+    })
+}
+
 /// Reopens a finished task for another round with a follow-up brief, back to the same
 /// assignee and reviewer. The task keeps its review round, so the third FIX escalates across
 /// owner-directed rounds too instead of resetting with each new task.

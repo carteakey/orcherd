@@ -444,6 +444,7 @@ fn emit_failed_land(
     let receipt = Receipt {
         request_id: global.request_id.clone(),
         team_id: team_id.to_owned(),
+        team_name: None,
         actor: actor.actor_name().to_owned(),
         next: Some(next),
         failed_stage: Some(stage.to_owned()),

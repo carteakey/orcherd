@@ -319,7 +319,7 @@ where
     });
     if let Some(record) = record
         && record.foreground.is_some()
-        && !orcherd_hc::reply::agent_in_front(record, &seat.agent)
+        && !seat_agent_in_front(record, seat)
     {
         return Ok(false);
     }
@@ -514,7 +514,7 @@ pub fn tick_once(
             // Escalate once per stall: each escalation settles the dispatch as failed.
             if let Some(record) = record
                 && record.foreground.is_some()
-                && !orcherd_hc::reply::agent_in_front(record, &seat.agent)
+                && !seat_agent_in_front(record, seat)
             {
                 if backoff.escalate_once(&key)
                     && let Some(dispatch_id) = active_dispatch_for_seat(&proj, &seat.seat_id)
@@ -983,6 +983,15 @@ pub(crate) fn terminate_process(pid: u32) {
     let _ = new_command("kill")
         .args(["-TERM", &pid.to_string()])
         .status();
+}
+
+/// Whether the expected agent (or any live agent for an unspecified `Peer` seat) is in front.
+fn seat_agent_in_front(record: &Terminal, seat: &Seat) -> bool {
+    if seat.role == SeatRole::Peer && seat.agent == "peer" {
+        orcherd_hc::identity::agent_name(record).is_some()
+    } else {
+        orcherd_hc::reply::agent_in_front(record, &seat.agent)
+    }
 }
 
 #[cfg(not(unix))]

@@ -213,9 +213,13 @@ pub fn format_receipt(receipt: &Receipt, json: bool) -> String {
             recipients,
             item_ids,
         } => {
+            let team_tag = receipt
+                .team_name
+                .as_deref()
+                .map(|t| format!("team: {t}, "))
+                .unwrap_or_default();
             out.push_str(&format!(
-                "Sent to {:?} (inbox items: {:?})\n",
-                recipients, item_ids
+                "Sent to {recipients:?} ({team_tag}inbox items: {item_ids:?})\n"
             ));
         }
         ReceiptData::Gate(g) => {
@@ -234,8 +238,13 @@ pub fn format_receipt(receipt: &Receipt, json: bool) -> String {
             }
         }
         ReceiptData::Post(p) => {
+            let team_tag = receipt
+                .team_name
+                .as_deref()
+                .map(|t| format!(" [team: {t}]"))
+                .unwrap_or_default();
             out.push_str(&format!(
-                "Bulletin [seq {}] {} ({}) by {}: {}\n{}\n",
+                "Bulletin [seq {}] {} ({}){team_tag} by {}: {}\n{}\n",
                 p.seq, p.post_id, p.kind, p.author_seat, p.subject, p.body
             ));
         }
@@ -410,6 +419,7 @@ Usage:
   orcherd seat brief <seat> --brief-file <path> [--json]   (standing role brief; re-sent on every fresh launch)
   orcherd seat pause <seat> [--reason <text>|--reason-file <path>] [--json]   (interrupt & pause one seat without freezing the team)
   orcherd seat resume <seat> [--json]   (unpause one seat and deliver queued doorbells)
+  orcherd seat register <name> [--terminal <hc_terminal>] [--on <machine>] [--role <peer|worker|reviewer|planner>] [--agent <id>] [--json]   (register an addressable local/remote peer terminal for doorbells)
 ",
         "task" => "\
 orcherd task — Manage the Task Board and DAG dependencies

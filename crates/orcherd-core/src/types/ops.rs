@@ -86,6 +86,13 @@ pub enum Op {
     SeatResume {
         seat: String,
     },
+    /// Upsert a lightweight addressable seat/peer bound to an existing local or remote terminal (#21).
+    SeatRegister {
+        seat: String,
+        role: Option<SeatRole>,
+        agent: Option<String>,
+        address: Address,
+    },
     TaskCreate {
         title: Option<String>,
         spec: String,
@@ -267,6 +274,7 @@ impl Op {
             Self::SeatBrief { .. } => "seat_brief",
             Self::SeatPause { .. } => "seat_pause",
             Self::SeatResume { .. } => "seat_resume",
+            Self::SeatRegister { .. } => "seat_register",
             Self::TaskCreate { .. } => "task_create",
             Self::TaskList { .. } => "task_list",
             Self::TaskArchive { .. } => "task_archive",
@@ -426,6 +434,9 @@ pub enum ReceiptData {
 pub struct Receipt {
     pub request_id: Option<String>,
     pub team_id: String,
+    /// Resolved team name for clear human/JSON confirmation on multi-team setups (#21).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team_name: Option<String>,
     pub actor: String,
     pub next: Option<String>,
     pub failed_stage: Option<String>,

@@ -3,8 +3,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use crate::{
-    Actor, Address, DispatchState, Error, InboxKind, Op, ReceiptData, RequestEnvelope, SeatRole,
-    Store, TaskStatus, TemplateKind,
+    Actor, Address, DispatchState, DoorbellOutcome, Error, InboxKind, Op, ReceiptData,
+    RequestEnvelope, SeatRole, Store, TaskStatus, TemplateKind,
 };
 
 fn human() -> Actor {
@@ -292,4 +292,189 @@ fn seat_pause_and_resume_affect_only_target_seat_and_require_supervisor() {
         panic!("expected Seat receipt");
     };
     assert!(resumed.paused_at.is_none());
+}
+
+#[test]
+fn seat_register_upserts_remote_peer_and_send_receipt_includes_team_name() {
+    let (mut store, team_id) = setup_team();
+
+    // Register a remote peer participant without spawning a new terminal.
+    let reg = store
+        .apply(
+            &human(),
+            RequestEnvelope::new(Op::SeatRegister {
+                seat: "m2-director".to_owned(),
+                role: None,
+                agent: None,
+                address: Address::Core {
+                    machine: Some("m2".to_owned()),
+                    terminal: "t7".to_owned(),
+                },
+            })
+            .with_team(&team_id),
+        )
+        .unwrap();
+    assert_eq!(reg.team_name.as_deref(), Some("crew"));
+    let ReceiptData::Seat(peer) = reg.data else {
+        panic!("expected Seat receipt");
+    };
+    assert_eq!(peer.role, SeatRole::Peer);
+    assert_eq!(peer.agent, "peer");
+    assert_eq!(
+        peer.address,
+        Address::Core {
+            machine: Some("m2".to_owned()),
+            terminal: "t7".to_owned(),
+        }
+    );
+
+    // Re-registering updates the terminal address idempotently without creating duplicates.
+    let updated = store
+        .apply(
+            &human(),
+            RequestEnvelope::new(Op::SeatRegister {
+                seat: "m2-director".to_owned(),
+                role: None,
+                agent: Some("claude".to_owned()),
+                address: Address::Core {
+                    machine: Some("m2".to_owned()),
+                    terminal: "t9".to_owned(),
+                },
+            })
+            .with_team(&team_id),
+        )
+        .unwrap();
+    let ReceiptData::Seat(peer2) = updated.data else {
+        panic!("expected Seat receipt");
+    };
+    assert_eq!(peer2.seat_id, peer.seat_id);
+    assert_eq!(peer2.agent, "claude");
+    assert_eq!(
+        peer2.address,
+        Address::Core {
+            machine: Some("m2".to_owned()),
+            terminal: "t9".to_owned(),
+        }
+    );
+
+    // Cannot hijack supervisor role via seat register.
+    let err = store
+        .apply(
+            &human(),
+            RequestEnvelope::new(Op::SeatRegister {
+                seat: "m2-director".to_owned(),
+                role: Some(SeatRole::Supervisor),
+                agent: None,
+                address: Address::Core {
+                    machine: Some("m2".to_owned()),
+                    terminal: "t9".to_owned(),
+                },
+            })
+            .with_team(&team_id),
+        )
+        .unwrap_err();
+    assert!(matches!(err, Error::PermissionDenied(_)));
+
+    // @workers excludes Peer seats, while direct send reaches m2-director and names the team.
+    let workers_send = store
+        .apply(
+            &human(),
+            RequestEnvelope::new(Op::Send {
+                to: "@workers".to_owned(),
+                subject: "Worker note".to_owned(),
+                body: "Only for workers".to_owned(),
+            })
+            .with_team(&team_id),
+        )
+        .unwrap();
+    let ReceiptData::Sent { recipients, .. } = workers_send.data else {
+        panic!("expected Sent");
+    };
+    assert!(!recipients.contains(&"m2-director".to_owned()));
+
+    let peer_send = store
+        .apply(
+            &human(),
+            RequestEnvelope::new(Op::Send {
+                to: "m2-director".to_owned(),
+                subject: "Cross-host sync".to_owned(),
+                body: "Build passed on yeti".to_owned(),
+            })
+            .with_team(&team_id),
+        )
+        .unwrap();
+    assert_eq!(peer_send.team_name.as_deref(), Some("crew"));
+    let ReceiptData::Sent { recipients, .. } = peer_send.data else {
+        panic!("expected Sent");
+    };
+    assert_eq!(recipients, vec!["m2-director".to_owned()]);
+}
+
+#[test]
+fn stopped_seat_with_none_address_never_raises_doorbell_escalation() {
+    let (mut store, team_id) = setup_team();
+    let super_actor = Actor::Seat {
+        team_id: Some(team_id.clone()),
+        seat_name: "super".to_owned(),
+        terminal: None,
+    };
+    store
+        .apply(
+            &super_actor,
+            RequestEnvelope::new(Op::Send {
+                to: "zcode1".to_string(),
+                subject: "Heads up".to_string(),
+                body: "Waiting for next spawn.".to_string(),
+            })
+            .with_team(&team_id),
+        )
+        .unwrap();
+    store
+        .apply(
+            &human(),
+            RequestEnvelope::new(Op::DaemonRecordDoorbell {
+                seat: "zcode1".to_string(),
+                rung_through_seq: 1,
+                outcome: DoorbellOutcome::Unreachable,
+            })
+            .with_team(&team_id),
+        )
+        .unwrap();
+    let sup_inbox = store.list_undelivered_inbox(&team_id, "super").unwrap();
+    assert!(
+        sup_inbox.iter().all(|i| i.kind != InboxKind::Escalation),
+        "stopped seat must not escalate doorbell refusal: {sup_inbox:?}"
+    );
+
+    store
+        .apply(
+            &human(),
+            RequestEnvelope::new(Op::SeatRebind {
+                seat: "zcode1".to_string(),
+                address: Address::Core {
+                    machine: None,
+                    terminal: "t9".to_string(),
+                },
+            })
+            .with_team(&team_id),
+        )
+        .unwrap();
+    store
+        .apply(
+            &human(),
+            RequestEnvelope::new(Op::DaemonRecordDoorbell {
+                seat: "zcode1".to_string(),
+                rung_through_seq: 1,
+                outcome: DoorbellOutcome::Unreachable,
+            })
+            .with_team(&team_id),
+        )
+        .unwrap();
+    let sup_inbox_after = store.list_undelivered_inbox(&team_id, "super").unwrap();
+    assert!(
+        sup_inbox_after
+            .iter()
+            .any(|i| i.kind == InboxKind::Escalation && i.subject.contains("isn't taking its doorbell")),
+        "bound seat should still escalate refused doorbell: {sup_inbox_after:?}"
+    );
 }

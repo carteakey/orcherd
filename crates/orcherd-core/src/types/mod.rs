@@ -87,6 +87,8 @@ pub enum SeatRole {
     Planner,
     #[default]
     Worker,
+    /// Addressable non-worker peer participant (e.g. a remote director over a tunnel, #21).
+    Peer,
 }
 
 impl_str_enum!(SeatRole, "seat role",
@@ -94,6 +96,7 @@ impl_str_enum!(SeatRole, "seat role",
     Reviewer => "reviewer",
     Planner => "planner",
     Worker => "worker",
+    Peer => "peer",
 );
 
 /// Terminal address binding for a seat (`SPEC.md` §3.2).

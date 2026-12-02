@@ -723,6 +723,7 @@ fn spawn_model_verification_passes_mismatches_and_records_unverified() {
     let make_receipt = || Receipt {
         request_id: None,
         team_id: "team-1".to_owned(),
+        team_name: Some("crew".to_owned()),
         actor: "super".to_owned(),
         next: Some("orcherd inbox".to_owned()),
         failed_stage: None,

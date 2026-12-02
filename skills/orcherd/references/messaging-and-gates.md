@@ -9,7 +9,17 @@ Orcherd provides two communication channels, both backed by the same atomic `inb
 | **Direct Mail (`send`)** | `ORCHERD send --to <seat\|dispatch:id\|@group> --subject "..." --body-file <file>` | Steering a specific seat, sending follow-up instructions to a warm builder, or cross-pollinating notes between A/B variants without cluttering the team-wide board. |
 | **Team Bulletin (`bulletin`)** | `ORCHERD bulletin post --to @<seat> [--reply-to <post_id>] [--kind post\|handoff\|authorized] --body-file <file>` | Milestones, architecture decisions, branch handoffs, review summaries, and `AUTHORIZED: push` notices that the entire team should see in history. |
 
-Both commands write `inbox` rows in the same SQLite transaction for every recipient and return a JSON receipt.
+Both commands write `inbox` rows in the same SQLite transaction for every recipient, include the resolved team name in the receipt (`Sent to [...] (team: <name>, ...)`), and return structured JSON with `--json`.
+
+### Registering remote or non-seat peer participants
+
+To let a second director or peer agent on another machine (connected over `orcherd tunnel`) receive doorbells back from this team without spawning a new terminal:
+
+```text
+ORCHERD seat register m2-director --on m2 --terminal $HC_TERMINAL_ID [--agent claude]
+```
+
+This idempotently registers `m2-director` with role `peer` (excluded from `@workers`/`@reviewers` broadcasts) bound to `m2/<terminal>`. Direct `ORCHERD send --to m2-director ...` delivers an idle-gated doorbell back to that terminal, and the peer can run `ORCHERD inbox` over the tunnel to read its mail.
 
 ### Live bulletin reads & archiving
 

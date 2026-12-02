@@ -28,8 +28,8 @@ mod tasks;
 use archive::{exec_bulletin_archive, exec_bulletin_list, exec_task_archive};
 use receipts::{ReceiptKey, ReceiptLookup, lookup_receipt, store_receipt};
 use supervise::{
-    clear_seat_address_if_bound, exec_freeze, exec_seat_brief, exec_seat_pause, exec_seat_resume,
-    exec_task_reopen, refuse_if_finished, refuse_if_frozen,
+    clear_seat_address_if_bound, exec_freeze, exec_seat_brief, exec_seat_pause, exec_seat_register,
+    exec_seat_resume, exec_task_reopen, refuse_if_finished, refuse_if_frozen,
 };
 use tasks::{exec_task_assign, exec_task_claim, exec_task_create, exec_task_land, exec_task_update};
 
@@ -107,9 +107,18 @@ pub fn apply_with_replay(store: &mut Store, actor: &Actor, envelope: RequestEnve
         write_audit(&tx, &outcome.team_id, actor, op_name, outcome.ref_id.as_deref(), detail, &now)?;
     }
 
+    let team_name = resolved_team
+        .as_ref()
+        .map(|t| t.name.clone())
+        .or_else(|| match &outcome.data {
+            ReceiptData::TeamStatus(proj) => Some(proj.team.name.clone()),
+            _ => None,
+        });
+
     let receipt = Receipt {
         request_id: envelope.request_id.clone(),
         team_id: outcome.team_id,
+        team_name,
         actor: actor.actor_name().to_string(),
         next: outcome.next,
         failed_stage: None,
@@ -321,6 +330,7 @@ fn exec_team_op(conn: &Connection, team_id: &str, actor: &Actor, now: &str, op: 
         Op::SeatBrief { seat, brief } => exec_seat_brief(conn, team_id, actor, now, &seat, &brief),
         Op::SeatPause { seat, reason } => exec_seat_pause(conn, team_id, actor, now, &seat, reason.as_deref()),
         Op::SeatResume { seat } => exec_seat_resume(conn, team_id, actor, now, &seat),
+        Op::SeatRegister { seat, role, agent, address } => exec_seat_register(conn, team_id, now, &seat, role, agent.as_deref(), &address),
         Op::TaskReopen { task, spec } => exec_task_reopen(conn, team_id, actor, now, &task, &spec),
         Op::TaskLand { task_id, commit_sha, base_branch, pushed, gates } => exec_task_land(conn, team_id, actor, now, &task_id, &commit_sha, &base_branch, pushed, gates),
         Op::DaemonRecordDoorbell { seat, rung_through_seq, outcome } => exec_daemon_record_doorbell(conn, team_id, now, &seat, rung_through_seq, outcome),

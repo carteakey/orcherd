@@ -64,6 +64,51 @@ pub fn qualify_actor_for_machine(actor: Actor, machine: Option<&str>) -> Actor {
     }
 }
 
+/// Resolves a remote `Actor::Human { terminal: Some(term) }` against registered seats in
+/// `store` (matching local `resolve_actor` step 3, SPEC.md §6.1), so remote peers registered
+/// via `orcherd seat register` automatically read their own inbox over a tunnel (#21).
+#[cfg(unix)]
+fn resolve_remote_terminal_seat(
+    store: &Store,
+    actor: Actor,
+    team_ref: Option<&str>,
+) -> Actor {
+    let Actor::Human {
+        terminal: Some(ref term),
+    } = actor
+    else {
+        return actor;
+    };
+    let Ok(team) = store.resolve_team(team_ref) else {
+        return actor;
+    };
+    let Ok(proj) = store.team_projection(&team.team_id) else {
+        return actor;
+    };
+    for seat in proj.seats {
+        let matches = match &seat.address {
+            orcherd_core::Address::Core {
+                machine: Some(m),
+                terminal: t,
+            } => term == t || term == &format!("{m}/{t}"),
+            orcherd_core::Address::Core {
+                machine: None,
+                terminal: t,
+            } => term == t,
+            orcherd_core::Address::Herdr1Pane { pane } => term == pane,
+            orcherd_core::Address::None => false,
+        };
+        if matches {
+            return Actor::Seat {
+                team_id: Some(team.team_id),
+                seat_name: seat.name,
+                terminal: Some(term.clone()),
+            };
+        }
+    }
+    actor
+}
+
 #[cfg(unix)]
 pub fn send_remote_request(
     socket_path: &Path,
@@ -227,6 +272,7 @@ pub(crate) fn handle_client_stream_with_host(
             Ok(req) => {
                 let machine = socket_machine.or(req.machine.as_deref());
                 let actor = qualify_actor_for_machine(req.actor, machine);
+                let actor = resolve_remote_terminal_seat(store, actor, req.envelope.team.as_deref());
                 match store.apply(&actor, req.envelope) {
                     Ok(receipt) => RemoteResponse {
                         ok: true,

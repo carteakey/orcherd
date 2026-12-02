@@ -642,3 +642,80 @@ fn warm_seat_turn_ceiling_flags_status_and_recycles_only_idle_free_seats() {
     assert!(formatted.contains("turns=4/12"), "missing w2 turns: {formatted}");
     assert!(!formatted.contains("turns=4/12 [RECYCLE]"), "w2 must not be flagged: {formatted}");
 }
+
+#[test]
+fn send_output_names_resolved_team_and_daemon_rings_registered_peer() {
+    let mut store = Store::open_in_memory().unwrap();
+    let human = Actor::Human { terminal: None };
+    let team_id = store
+        .apply(
+            &human,
+            RequestEnvelope::new(Op::Init {
+                name: "lvl2".to_owned(),
+                template: Some(TemplateKind::Small),
+                goal: None,
+                workspace_root: "/tmp/lvl2".to_owned(),
+                bootstrap_symlinks: vec![],
+                bootstrap_copies: vec![],
+            }),
+        )
+        .unwrap()
+        .team_id;
+
+    store
+        .apply(
+            &human,
+            RequestEnvelope::new(Op::SeatRegister {
+                seat: "m2-dir".to_owned(),
+                role: None,
+                agent: None,
+                address: Address::Core {
+                    machine: Some("m2".to_owned()),
+                    terminal: "t7".to_owned(),
+                },
+            })
+            .with_team(&team_id),
+        )
+        .unwrap();
+
+    let sent = store
+        .apply(
+            &human,
+            RequestEnvelope::new(Op::Send {
+                to: "m2-dir".to_owned(),
+                subject: "Status".to_owned(),
+                body: "Ready on yeti".to_owned(),
+            })
+            .with_team(&team_id),
+        )
+        .unwrap();
+    let rendered = crate::output::format_receipt(&sent, false);
+    assert!(
+        rendered.contains("Sent to [\"m2-dir\"] (team: lvl2, inbox items:"),
+        "expected team name in send output, got: {rendered}"
+    );
+
+    // Daemon rings the registered peer terminal when any known agent (e.g. claude) is idle in front.
+    let tmp = TempDir::new().unwrap();
+    let mut sent_terms = Vec::new();
+    let mut peer_term = make_terminal("m2/t7", Some("claude"), StatusState::Idle);
+    peer_term.status.as_mut().unwrap().app = "claude-code".to_owned();
+    let delivered = ring_seat_if_no_daemon_with(
+        &mut store,
+        tmp.path(),
+        &team_id,
+        "m2-dir",
+        || Some(vec![peer_term.clone()]),
+        |req| {
+            sent_terms.push(req.terminal.to_owned());
+            Ok(Sent {
+                started: Some(true),
+                status: None,
+                turn: 1,
+            })
+        },
+    )
+    .unwrap();
+    assert!(delivered);
+    assert_eq!(sent_terms, vec!["m2/t7".to_owned()]);
+}

@@ -5,7 +5,7 @@ use rusqlite::Connection;
 use crate::error::{Error, Result};
 
 /// Current supported SQLite schema version (`PRAGMA user_version`).
-pub const SCHEMA_VERSION: u32 = 7;
+pub const SCHEMA_VERSION: u32 = 8;
 
 const SCHEMA_V1_DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS teams (
@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS seats (
     seat_id             TEXT NOT NULL,
     name                TEXT NOT NULL,
     role                TEXT NOT NULL DEFAULT 'worker'
-                        CHECK(role IN ('supervisor', 'reviewer', 'planner', 'worker')),
+                        CHECK(role IN ('supervisor', 'reviewer', 'planner', 'worker', 'peer')),
     agent               TEXT NOT NULL,
     model               TEXT,
     account             TEXT,
@@ -278,6 +278,10 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             "INTEGER NOT NULL DEFAULT 0",
         )?;
     }
+    if found < 8 {
+        // v8: allow `'peer'` in `seats.role` for lightweight remote/non-seat peer registration (#21).
+        migrate_v8_seats_peer_role(conn)?;
+    }
     if found < SCHEMA_VERSION {
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
     }
@@ -363,6 +367,64 @@ fn migrate_v3_mutation_receipts(conn: &Connection) -> Result<()> {
     tx.execute_batch(
         "DROP TABLE mutation_receipts;\n\
          ALTER TABLE mutation_receipts_v3 RENAME TO mutation_receipts;",
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+const SEATS_V8_DDL: &str = r#"
+CREATE TABLE seats_v8 (
+    team_id             TEXT NOT NULL,
+    seat_id             TEXT NOT NULL,
+    name                TEXT NOT NULL,
+    role                TEXT NOT NULL DEFAULT 'worker'
+                        CHECK(role IN ('supervisor', 'reviewer', 'planner', 'worker', 'peer')),
+    agent               TEXT NOT NULL,
+    model               TEXT,
+    account             TEXT,
+    effort              TEXT,
+    address_kind        TEXT NOT NULL DEFAULT 'none',
+    address_machine     TEXT,
+    address_terminal    TEXT,
+    worktree_path       TEXT,
+    branch              TEXT,
+    keep_open           INTEGER NOT NULL DEFAULT 1,
+    resume_session      TEXT,
+    standing_brief      TEXT,
+    paused_at           TEXT,
+    last_seen_at        TEXT,
+    created_at          TEXT NOT NULL,
+    updated_at          TEXT NOT NULL,
+    bulletin_read_seq   INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (team_id, seat_id),
+    UNIQUE (team_id, name)
+);
+"#;
+
+fn migrate_v8_seats_peer_role(conn: &Connection) -> Result<()> {
+    let ddl: String = conn.query_row(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'seats'",
+        [],
+        |row| row.get(0),
+    )?;
+    if ddl.contains("'peer'") {
+        return Ok(());
+    }
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch(SEATS_V8_DDL)?;
+    tx.execute_batch(
+        "INSERT INTO seats_v8 \
+         (team_id, seat_id, name, role, agent, model, account, effort, \
+          address_kind, address_machine, address_terminal, worktree_path, branch, \
+          keep_open, resume_session, standing_brief, paused_at, last_seen_at, \
+          created_at, updated_at, bulletin_read_seq) \
+         SELECT team_id, seat_id, name, role, agent, model, account, effort, \
+          address_kind, address_machine, address_terminal, worktree_path, branch, \
+          keep_open, resume_session, standing_brief, paused_at, last_seen_at, \
+          created_at, updated_at, bulletin_read_seq \
+         FROM seats;\n\
+         DROP TABLE seats;\n\
+         ALTER TABLE seats_v8 RENAME TO seats;",
     )?;
     tx.commit()?;
     Ok(())

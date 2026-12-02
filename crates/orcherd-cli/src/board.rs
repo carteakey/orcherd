@@ -202,6 +202,77 @@ pub fn handle_seat(args: &[String], global: &GlobalFlags) -> Result<i32, String>
             outln!("{}", format_receipt(&receipt, global.json));
             Ok(0)
         }
+        "register" => {
+            let mut seat = None;
+            let mut terminal = None;
+            let mut machine = None;
+            let mut role = None;
+            let mut agent = None;
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--terminal" => {
+                        i += 1;
+                        terminal = Some(req_val(rest, i, "--terminal")?.to_owned());
+                    }
+                    "--machine" | "--on" => {
+                        i += 1;
+                        machine = Some(req_val(rest, i, "--on")?.to_owned());
+                    }
+                    "--role" => {
+                        i += 1;
+                        role = Some(
+                            orcherd_core::SeatRole::from_str(req_val(rest, i, "--role")?)
+                                .map_err(|e| e.to_string())?,
+                        );
+                    }
+                    "--agent" => {
+                        i += 1;
+                        agent = Some(req_val(rest, i, "--agent")?.to_owned());
+                    }
+                    val if !val.starts_with('-') && seat.is_none() => seat = Some(val.to_owned()),
+                    other => return Err(format!("unknown `seat register` option `{other}`")),
+                }
+                i += 1;
+            }
+            let seat = seat
+                .ok_or_else(|| "`seat register <name>` requires a seat/peer name".to_owned())?;
+            let raw_term = terminal
+                .or_else(|| env::var("HC_TERMINAL_ID").ok())
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    "`seat register` requires `--terminal <id>` or `$HC_TERMINAL_ID`".to_owned()
+                })?;
+            let (resolved_machine, resolved_term) = if let Some((m, t)) = raw_term.split_once('/') {
+                (
+                    machine.or_else(|| Some(m.trim().to_owned()).filter(|s| !s.is_empty())),
+                    t.trim().to_owned(),
+                )
+            } else {
+                (
+                    machine.or_else(|| {
+                        env::var("ORCHERD_MACHINE")
+                            .ok()
+                            .map(|s| s.trim().to_owned())
+                            .filter(|s| !s.is_empty())
+                    }),
+                    raw_term,
+                )
+            };
+            execute_op(
+                Op::SeatRegister {
+                    seat,
+                    role,
+                    agent,
+                    address: Address::Core {
+                        machine: resolved_machine,
+                        terminal: resolved_term,
+                    },
+                },
+                global,
+            )
+        }
         other => Err(format!("unknown `seat` subcommand `{other}`")),
     }
 }
