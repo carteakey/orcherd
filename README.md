@@ -143,6 +143,12 @@ keepalive_minutes = 4
 
 [agents.antigravity]
 argv = ["agy", "--dangerously-skip-permissions"]
+
+# Optional safe command profile rendered into each local harness's worktree allowlist on spawn:
+[permissions]
+profile = "safe"
+allow = ["uv run", "pytest"]
+deny = []
 ```
 
 Other placements: `current`, `new-top-level`, `path:<dir>`. Re-spawning an existing seat without `--worktree` keeps its recorded worktree (`current` applies only to a new seat or when passed explicitly). For local Antigravity (`agy`) seats in `new-child`/`new-top-level` worktrees, `orcherd` inherits `trustedWorkspaces` from the parent repo when it is already trusted.

@@ -288,6 +288,7 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
     let (mut receipt, replayed) = store.apply_with_replay(&actor, env_req).map_err(|e| e.to_string())?;
     let mut spawn_model_check = None;
     let mut mismatch_dispatch = None;
+    let mut preflight_failure: Option<(String, Option<String>)> = None;
     let mut trust_note = None;
 
     if let ReceiptData::SpawnPrepared {
@@ -383,6 +384,22 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
                             machine.as_deref(),
                         )
                     });
+                    let task_gates: Vec<String> = match &receipt.data {
+                        ReceiptData::SpawnPrepared { task: Some(t), .. } => t.gates.clone(),
+                        _ => Vec::new(),
+                    };
+                    if let Err(err) = crate::safe_profile::apply_safe_profile(
+                        &seat_agent_cloned,
+                        Path::new(&launch_cwd),
+                        &project_cfg.permissions,
+                        &task_gates,
+                        machine.as_deref(),
+                    ) {
+                        trust_note = Some(match trust_note.take() {
+                            Some(prev) => format!("{prev}. {err}"),
+                            None => err,
+                        });
+                    }
                     let argv = agent_argv::build_agent_argv(
                         &seat_agent_cloned,
                         seat_model_cloned.as_deref(),
@@ -405,7 +422,30 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
                                 deadline: Instant::now() + Duration::from_secs(3),
                                 stop: &stop_flag,
                             };
-                            let _ = agent::ready(&core, &terminal.address, until);
+                            let ready_res = agent::ready(&core, &terminal.address, until);
+                            let ready_blocked = match &ready_res {
+                                Err(orcherd_hc::Error::AgentNotReady { status: Some(s) })
+                                    if s == "blocked" =>
+                                {
+                                    Some("agent reported `blocked` before becoming ready")
+                                }
+                                _ => None,
+                            };
+                            let preflight_err = crate::safe_profile::check_spawn_preflight(
+                                &core,
+                                &terminal.address,
+                                ready_blocked,
+                            );
+                            if let Some(prompt_detail) = preflight_err {
+                                let _ = core.kill(&terminal.address);
+                                preflight_failure = Some((
+                                    format!(
+                                        "seat `{seat_name_cloned}` stopped at a startup/permission prompt in `{}`: {prompt_detail}",
+                                        terminal.address
+                                    ),
+                                    dispatch_id,
+                                ));
+                            } else {
                             let check = seat_model_cloned
                                 .as_deref()
                                 .filter(|m| !m.is_empty())
@@ -456,6 +496,7 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
                                     &seat_name_cloned,
                                 );
                             }
+                            }
                         }
                         Err(err) => {
                             receipt.failed_stage = Some("terminal_run".to_owned());
@@ -473,6 +514,18 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
                 }
             }
         }
+    }
+
+    if let Some((detail, failed_dispatch)) = preflight_failure {
+        receipt.failed_stage = Some("preflight".to_owned());
+        receipt.next = Some(detail);
+        model_check::cleanup_model_mismatch(
+            &mut store,
+            &actor,
+            &team.team_id,
+            failed_dispatch.as_deref(),
+            &mut receipt,
+        );
     }
 
     if let Some((term_addr, seat_agent, check)) = spawn_model_check

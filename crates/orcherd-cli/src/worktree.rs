@@ -54,9 +54,23 @@ pub struct ProjectConfigFile {
     #[serde(default)]
     pub agents: BTreeMap<String, AgentConfigSection>,
     #[serde(default)]
+    pub permissions: PermissionsConfigSection,
+    #[serde(default)]
     pub seats: BTreeMap<String, SeatConfigSection>,
     #[serde(default)]
     pub team: TeamConfigSection,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct PermissionsConfigSection {
+    /// Built-in preset: `"safe"` (repo-local read/build/test + `orcherd` allowed;
+    /// network writes, installs, destructive git denied) or `"none"` (disabled).
+    #[serde(default)]
+    pub profile: Option<String>,
+    #[serde(default)]
+    pub allow: Vec<String>,
+    #[serde(default)]
+    pub deny: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]

@@ -105,6 +105,12 @@ keepalive_minutes = 4
 # --model and resume flags are still appended by `orcherd spawn`.
 [agents.antigravity]
 argv = ["agy", "--dangerously-skip-permissions"]
+
+# Optional safe command profile rendered into each local harness's worktree allowlist on spawn:
+[permissions]
+profile = "safe"
+allow = ["uv run", "pytest"]
+deny = []
 ```
 
 ### 3.2 Persistent Seats (`seats`) vs. Dispatches (`dispatches`)

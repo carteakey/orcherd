@@ -35,7 +35,17 @@ bootstrap_symlinks = [
 # Optional: override a harness's base binary and flags; --model and resume flags still append.
 [agents.antigravity]
 argv = ["agy", "--dangerously-skip-permissions"]
+
+# Optional: render a safe command allowlist into each local seat's worktree on spawn
+# (allows `orcherd` + repo-local read/build/test + task `--gate` commands; keeps
+# network writes, installs, and destructive git blocked/prompting).
+[permissions]
+profile = "safe"
+allow = ["uv run", "pytest"]
+deny = []
 ```
+
+On cold spawn, `orcherd` also runs a startup preflight check: if the harness hits a folder-trust or permission dialog (`blocked` or visible trust/approval prompt), `spawn` kills the blocked terminal, cleans up the dispatch, and exits 1 with `failed_stage: "preflight"` and the prompt text from the screen. When a running seat blocks later, `orcherd daemon` includes the last screen lines in the supervisor's `blocked` escalation.
 
 ## Intentional A/B variants and cross-pollination (`studio-crew`)
 

@@ -1,0 +1,416 @@
+//! Permission-prompt preflight detection, screen excerpts for `blocked` escalations,
+//! and per-team safe command profiles rendered into harness allowlists (#6).
+
+use crate::worktree::PermissionsConfigSection;
+use orcherd_hc::{
+    Core,
+    wire::{StatusState, Terminal},
+};
+use serde_json::{Map, Value, json};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+const PREVIEW_LINES: u32 = 24;
+const EXCERPT_MAX_LINES: usize = 12;
+const EXCERPT_MAX_BYTES: usize = 1024;
+const PREVIEW_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// Built-in repo-local read/build/test commands allowed under `[permissions] profile = "safe"`.
+const SAFE_ALLOW_PREFIXES: &[&str] = &[
+    "orcherd",
+    "git status",
+    "git diff",
+    "git log",
+    "git show",
+    "git rev-parse",
+    "git branch",
+    "git merge-base",
+    "cargo test",
+    "cargo check",
+    "cargo clippy",
+    "cargo fmt",
+    "cargo build",
+    "pytest",
+    "npm test",
+    "pnpm test",
+    "go test",
+    "make test",
+];
+
+/// Destructive / network-write / package-install prefixes kept blocked under `profile = "safe"`.
+const SAFE_DENY_PREFIXES: &[&str] = &[
+    "git push --force",
+    "git reset --hard",
+    "git clean -fd",
+    "rm -rf /",
+    "curl",
+    "wget",
+    "pip install",
+    "npm install",
+    "cargo install",
+    "brew install",
+    "sudo",
+];
+
+/// Visible prompt markers indicating a startup folder-trust or permission dialog.
+const PROMPT_MARKERS: &[&str] = &[
+    "do you trust the contents",
+    "trust this folder",
+    "trust the authors",
+    "risk: high",
+    "allow once",
+    "allow this bash command",
+    "approve command",
+];
+
+/// Reads a bounded observe-only tail of `terminal`'s screen for escalations and preflight errors.
+pub fn read_screen_excerpt(core: &Core, terminal: &str) -> Option<String> {
+    let raw = core
+        .read_preview(terminal, PREVIEW_LINES, PREVIEW_TIMEOUT)
+        .ok()?;
+    extract_screen_excerpt(&raw)
+}
+
+/// Keeps the last `EXCERPT_MAX_LINES` non-empty lines of `raw`, bounded to `EXCERPT_MAX_BYTES`.
+pub fn extract_screen_excerpt(raw: &str) -> Option<String> {
+    let lines: Vec<&str> = raw
+        .lines()
+        .map(str::trim_end)
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    if lines.is_empty() {
+        return None;
+    }
+    let start = lines.len().saturating_sub(EXCERPT_MAX_LINES);
+    let joined = lines[start..].join("\n");
+    if joined.len() <= EXCERPT_MAX_BYTES {
+        Some(joined)
+    } else {
+        let mut cut = joined.len() - EXCERPT_MAX_BYTES;
+        while !joined.is_char_boundary(cut) {
+            cut += 1;
+        }
+        Some(format!("…{}", &joined[cut..]))
+    }
+}
+
+/// Appends a bounded screen excerpt to a `blocked` escalation detail when available.
+pub fn format_blocked_detail(base: &str, excerpt: Option<&str>) -> String {
+    match excerpt.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(screen) => format!("{base}\n\nLast screen lines:\n{screen}"),
+        None => base.to_owned(),
+    }
+}
+
+/// Checks whether a freshly launched terminal is stopped at a permission or folder-trust prompt.
+/// Returns `Some(reason_with_excerpt)` when preflight fails, or `None` when clear.
+pub fn detect_startup_block(
+    status: Option<StatusState>,
+    blocked_message: Option<&str>,
+    screen_preview: Option<&str>,
+) -> Option<String> {
+    let excerpt = screen_preview.and_then(extract_screen_excerpt);
+    if status == Some(StatusState::Blocked) || blocked_message.is_some() {
+        let base = blocked_message
+            .map(str::trim)
+            .filter(|m| !m.is_empty())
+            .unwrap_or("harness reported `blocked` during startup preflight");
+        return Some(format_blocked_detail(base, excerpt.as_deref()));
+    }
+    if let Some(ref screen) = excerpt {
+        let lower = screen.to_ascii_lowercase();
+        if let Some(marker) = PROMPT_MARKERS.iter().find(|m| lower.contains(**m)) {
+            return Some(format_blocked_detail(
+                &format!("detected startup permission/trust prompt (`{marker}`)"),
+                Some(screen.as_str()),
+            ));
+        }
+    }
+    None
+}
+
+/// Live preflight check run right after `agent::ready` on cold spawn.
+pub fn check_spawn_preflight(
+    core: &Core,
+    terminal_addr: &str,
+    ready_blocked: Option<&str>,
+) -> Option<String> {
+    let status = core
+        .list(false)
+        .ok()
+        .and_then(|l| {
+            l.terminals
+                .into_iter()
+                .find(|t: &Terminal| t.address == terminal_addr)
+        })
+        .and_then(|t| t.status)
+        .map(|s| s.state);
+    let preview = core
+        .read_preview(terminal_addr, PREVIEW_LINES, PREVIEW_TIMEOUT)
+        .ok();
+    detect_startup_block(status, ready_blocked, preview.as_deref())
+}
+
+/// Resolved command allow/deny lists for a team's permission profile.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ResolvedProfile {
+    pub allow: Vec<String>,
+    pub deny: Vec<String>,
+}
+
+impl ResolvedProfile {
+    pub fn from_config(cfg: &PermissionsConfigSection, task_gates: &[String]) -> Option<Self> {
+        let preset = cfg
+            .profile
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let enabled = preset == "safe" || !cfg.allow.is_empty() || !cfg.deny.is_empty();
+        if !enabled || preset == "none" || preset == "off" {
+            return None;
+        }
+        let mut allow = Vec::new();
+        let mut deny = Vec::new();
+        if preset == "safe" {
+            for p in SAFE_ALLOW_PREFIXES {
+                push_unique(&mut allow, p);
+            }
+            for p in SAFE_DENY_PREFIXES {
+                push_unique(&mut deny, p);
+            }
+        }
+        for extra in &cfg.allow {
+            push_unique(&mut allow, extra);
+        }
+        for gate in task_gates {
+            if let Some(prefix) = gate_command_prefix(gate) {
+                push_unique(&mut allow, &prefix);
+            }
+        }
+        for blocked in &cfg.deny {
+            push_unique(&mut deny, blocked);
+        }
+        Some(Self { allow, deny })
+    }
+}
+
+/// Renders the team's safe command profile into the harness's worktree-local allowlist file.
+/// Returns `Ok(Some(path))` when a settings file was updated, or `Ok(None)` when skipped
+/// (remote seat, profile disabled, or unsupported harness).
+pub fn apply_safe_profile(
+    agent: &str,
+    worktree_path: &Path,
+    cfg: &PermissionsConfigSection,
+    task_gates: &[String],
+    remote_machine: Option<&str>,
+) -> Result<Option<PathBuf>, String> {
+    if remote_machine.is_some() {
+        return Ok(None);
+    }
+    let Some(profile) = ResolvedProfile::from_config(cfg, task_gates) else {
+        return Ok(None);
+    };
+    let kind = agent.trim().to_ascii_lowercase();
+    let (settings_path, bash_wrapped) = match kind.as_str() {
+        "claude" => (worktree_path.join(".claude").join("settings.local.json"), true),
+        "zcode" => (worktree_path.join(".zcode").join("settings.local.json"), true),
+        "antigravity" | "agy" => (worktree_path.join(".gemini").join("settings.local.json"), false),
+        _ => return Ok(None),
+    };
+    merge_settings_file(&settings_path, &profile, bash_wrapped)
+        .map_err(|e| format!("failed to write safe profile `{}`: {e}", settings_path.display()))?;
+    Ok(Some(settings_path))
+}
+
+fn merge_settings_file(
+    path: &Path,
+    profile: &ResolvedProfile,
+    bash_wrapped: bool,
+) -> io::Result<()> {
+    let mut root: Map<String, Value> = if path.is_file() {
+        let raw = fs::read_to_string(path)?;
+        serde_json::from_str::<Value>(&raw)
+            .ok()
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default()
+    } else {
+        Map::new()
+    };
+
+    let format_rule = |prefix: &str| {
+        if bash_wrapped {
+            format!("Bash({prefix}:*)")
+        } else {
+            prefix.to_owned()
+        }
+    };
+
+    if bash_wrapped {
+        let perms = root
+            .entry("permissions".to_owned())
+            .or_insert_with(|| json!({}));
+        if !perms.is_object() {
+            *perms = json!({});
+        }
+        if let Some(obj) = perms.as_object_mut() {
+            merge_string_array(obj, "allow", profile.allow.iter().map(|s| format_rule(s)));
+            merge_string_array(obj, "deny", profile.deny.iter().map(|s| format_rule(s)));
+        }
+    } else {
+        let tools = root
+            .entry("tools".to_owned())
+            .or_insert_with(|| json!({}));
+        if !tools.is_object() {
+            *tools = json!({});
+        }
+        if let Some(obj) = tools.as_object_mut() {
+            merge_string_array(obj, "allowed", profile.allow.iter().map(|s| format_rule(s)));
+            merge_string_array(obj, "denied", profile.deny.iter().map(|s| format_rule(s)));
+        }
+    }
+
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension("json.orcherd-tmp");
+    let body = serde_json::to_string_pretty(&Value::Object(root))
+        .map_err(io::Error::other)?;
+    fs::write(&tmp, format!("{body}\n"))?;
+    fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+fn merge_string_array(
+    obj: &mut Map<String, Value>,
+    key: &str,
+    additions: impl Iterator<Item = String>,
+) {
+    let entry = obj.entry(key.to_owned()).or_insert_with(|| json!([]));
+    if !entry.is_array() {
+        *entry = json!([]);
+    }
+    if let Some(arr) = entry.as_array_mut() {
+        for item in additions {
+            if !arr.iter().any(|v| v.as_str() == Some(item.as_str())) {
+                arr.push(Value::String(item));
+            }
+        }
+    }
+}
+
+fn gate_command_prefix(cmd: &str) -> Option<String> {
+    let mut parts = cmd.split_whitespace();
+    let first = parts.next()?;
+    let second = parts.next();
+    match (first, second) {
+        (bin, Some(sub)) if !sub.starts_with('-') => Some(format!("{bin} {sub}")),
+        (bin, _) => Some(bin.to_owned()),
+    }
+}
+
+fn push_unique(list: &mut Vec<String>, raw: &str) {
+    let trimmed = raw.trim();
+    if !trimmed.is_empty() && !list.iter().any(|existing| existing == trimmed) {
+        list.push(trimmed.to_owned());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        ResolvedProfile, apply_safe_profile, detect_startup_block, extract_screen_excerpt,
+        format_blocked_detail,
+    };
+    use crate::worktree::PermissionsConfigSection;
+    use orcherd_hc::wire::StatusState;
+    use serde_json::{Value, json};
+    use std::fs;
+    use tempfile::TempDir;
+
+    #[test]
+    fn detects_blocked_status_and_folder_trust_prompts_with_excerpt() {
+        // Clean idle startup passes preflight.
+        assert!(detect_startup_block(Some(StatusState::Idle), None, Some("Ready > ")).is_none());
+
+        // `agy` folder-trust dialog fails preflight even if status wasn't `blocked`.
+        let screen = "Workspace: /tmp/repo-wt/w1\nDo you trust the contents of this project?\n[Y] Yes  [N] No\n";
+        let detected = detect_startup_block(Some(StatusState::Idle), None, Some(screen)).unwrap();
+        assert!(detected.contains("do you trust the contents"), "{detected}");
+        assert!(detected.contains("Last screen lines:"), "{detected}");
+        assert!(detected.contains("[Y] Yes  [N] No"), "{detected}");
+
+        // Explicit `blocked` status includes the blocked message and last lines.
+        let blocked = detect_startup_block(
+            Some(StatusState::Blocked),
+            Some("Risk: high / Allow once"),
+            Some("Command: orcherd status\nRisk: high / Allow once"),
+        )
+        .unwrap();
+        assert!(blocked.contains("orcherd status"), "{blocked}");
+        assert!(
+            format_blocked_detail(
+                "blocked",
+                extract_screen_excerpt("line1\n\nline2").as_deref()
+            )
+            .contains("line2")
+        );
+    }
+
+    #[test]
+    fn renders_safe_profile_into_claude_zcode_and_agy_settings_preserving_existing_keys() {
+        let tmp = TempDir::new().unwrap();
+        let cfg = PermissionsConfigSection {
+            profile: Some("safe".to_owned()),
+            allow: vec!["uv run".to_owned()],
+            deny: vec!["terraform destroy".to_owned()],
+        };
+        let gates = vec!["cargo nextest run --workspace".to_owned()];
+
+        // Pre-seed Claude local settings with an unrelated key to ensure preservation.
+        let claude_dir = tmp.path().join(".claude");
+        fs::create_dir_all(&claude_dir).unwrap();
+        fs::write(
+            claude_dir.join("settings.local.json"),
+            serde_json::to_string_pretty(&json!({
+                "model": "claude-opus-4",
+                "permissions": { "allow": ["Bash(orcherd:*)"] }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let claude_path = apply_safe_profile("claude", tmp.path(), &cfg, &gates, None)
+            .unwrap()
+            .unwrap();
+        let parsed: Value = serde_json::from_str(&fs::read_to_string(&claude_path).unwrap()).unwrap();
+        assert_eq!(parsed["model"], "claude-opus-4");
+        let allow = parsed["permissions"]["allow"].as_array().unwrap();
+        let orcherd_count = allow.iter().filter(|v| v.as_str() == Some("Bash(orcherd:*)")).count();
+        assert_eq!(orcherd_count, 1, "must deduplicate existing allow rules");
+        assert!(allow.iter().any(|v| v.as_str() == Some("Bash(uv run:*)")));
+        assert!(allow.iter().any(|v| v.as_str() == Some("Bash(cargo nextest:*)")));
+        let deny = parsed["permissions"]["deny"].as_array().unwrap();
+        assert!(deny.iter().any(|v| v.as_str() == Some("Bash(git push --force:*)")));
+        assert!(deny.iter().any(|v| v.as_str() == Some("Bash(terraform destroy:*)")));
+
+        // ZCode and Antigravity render into their own harness paths.
+        let zcode_path = apply_safe_profile("zcode", tmp.path(), &cfg, &[], None)
+            .unwrap()
+            .unwrap();
+        assert!(zcode_path.ends_with(".zcode/settings.local.json"));
+
+        let agy_path = apply_safe_profile("antigravity", tmp.path(), &cfg, &[], None)
+            .unwrap()
+            .unwrap();
+        let agy_json: Value = serde_json::from_str(&fs::read_to_string(&agy_path).unwrap()).unwrap();
+        assert!(agy_json["tools"]["allowed"].as_array().unwrap().iter().any(|v| v == "orcherd"));
+
+        // Remote seats and disabled profiles leave worktree untouched.
+        assert!(apply_safe_profile("claude", tmp.path(), &cfg, &[], Some("m1")).unwrap().is_none());
+        assert!(ResolvedProfile::from_config(&PermissionsConfigSection::default(), &[]).is_none());
+    }
+}

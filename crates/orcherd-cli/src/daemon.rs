@@ -571,8 +571,11 @@ pub fn tick_once(
                     // Check startup grace before consuming the one-shot escalation bit,
                     // and escalate via DaemonEscalate alone so one block writes one inbox item.
                     if seat.role != SeatRole::Supervisor {
-                        let detail =
+                        let base =
                             format!("terminal `{target_address}` is blocked on a dialog: {message}");
+                        let excerpt = crate::safe_profile::read_screen_excerpt(core, &target_address);
+                        let detail =
+                            crate::safe_profile::format_blocked_detail(&base, excerpt.as_deref());
                         if backoff.block_grace_elapsed(&target_address, detail.clone(), Instant::now())
                             && backoff.escalate_once(&key)
                         {
@@ -614,9 +617,10 @@ pub fn tick_once(
 
 /// Processes a `herdr-core` event notice and triggers auto-escalations when a
 /// managed seat terminal blocks on an auth/permission dialog or exits unexpectedly.
-pub fn handle_core_notice(
+pub fn handle_core_notice_with_core(
     store: &mut Store,
     backoff: &mut RingBackoff,
+    core: Option<&Core>,
     notice: Notice,
     now: Instant,
 ) {
@@ -648,7 +652,12 @@ pub fn handle_core_notice(
                         continue;
                     }
                     let kind = status.kind.as_deref().unwrap_or("dialog");
-                    let detail = format!("seat `{}` blocked on {kind}: {}", seat.name, status.msg);
+                    let base = format!("seat `{}` blocked on {kind}: {}", seat.name, status.msg);
+                    let excerpt = core.and_then(|c| {
+                        crate::safe_profile::read_screen_excerpt(c, &event.terminal)
+                    });
+                    let detail =
+                        crate::safe_profile::format_blocked_detail(&base, excerpt.as_deref());
                     if backoff.block_grace_elapsed(&event.terminal, detail.clone(), now) {
                         let _ = store.apply(
                             &actor,
@@ -710,6 +719,16 @@ pub fn handle_core_notice(
     }
 }
 
+/// Processes a `herdr-core` event notice without screen preview (used in unit tests).
+pub fn handle_core_notice(
+    store: &mut Store,
+    backoff: &mut RingBackoff,
+    notice: Notice,
+    now: Instant,
+) {
+    handle_core_notice_with_core(store, backoff, None, notice, now);
+}
+
 pub fn run_foreground(once: bool) -> Result<(), String> {
     let state_dir = resolve_state_dir();
     fs::create_dir_all(&state_dir)
@@ -767,29 +786,29 @@ pub fn run_foreground(once: bool) -> Result<(), String> {
         }
 
         let mut woke_by_event = link.ensure_live(Instant::now());
+        let mut pending_notices = Vec::new();
         if let Some(sub) = link.subscription_mut() {
             match sub.next(Duration::from_millis(20)) {
-                Ok(notices) => {
-                    for notice in notices {
-                        if matches!(
-                            notice,
-                            Notice::Event(ref ev)
-                                if matches!(
-                                    ev.change,
-                                    TerminalChange::Status {
-                                        status: Some(ref s),
-                                        ..
-                                    } if matches!(s.state, StatusState::Idle | StatusState::Done)
-                                )
-                        ) {
-                            woke_by_event = true;
-                        }
-                        handle_core_notice(&mut store, &mut backoff, notice, Instant::now());
-                    }
-                }
+                Ok(notices) => pending_notices = notices,
                 Err(HcError::Lost) => link.disconnect(),
                 Err(_) => {}
             }
+        }
+        for notice in pending_notices {
+            if matches!(
+                notice,
+                Notice::Event(ref ev)
+                    if matches!(
+                        ev.change,
+                        TerminalChange::Status {
+                            status: Some(ref s),
+                            ..
+                        } if matches!(s.state, StatusState::Idle | StatusState::Done)
+                    )
+            ) {
+                woke_by_event = true;
+            }
+            handle_core_notice_with_core(&mut store, &mut backoff, link.core(), notice, Instant::now());
         }
         if backoff.flush_pending_blocks(&mut store, Instant::now()) > 0 {
             woke_by_event = true;
