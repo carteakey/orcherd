@@ -133,6 +133,8 @@ pub struct RingBackoff {
     pending_blocks: BTreeMap<String, (Instant, String)>,
     /// Tracks `working` seats with frozen screens while unread inbox items wait (#8).
     stall: crate::stall::StallWatch,
+    /// Tracks supervisor silence for optional prompt-cache keepalive pings (#15).
+    pub(crate) keepalive: crate::keepalive::KeepaliveWatch,
 }
 
 impl RingBackoff {
@@ -362,13 +364,22 @@ pub fn tick_once(
         }
 
         if proj.team.paused_at.is_some() {
+            for seat in &proj.seats {
+                if seat.role == SeatRole::Supervisor {
+                    backoff.keepalive.clear(&team_id, &seat.seat_id);
+                }
+            }
             continue;
         }
 
         let listed_terminals = core.and_then(|c| c.list(false).ok()).map(|l| l.terminals);
+        let project_cfg = crate::worktree::load_project_config(Path::new(&proj.team.workspace_root))
+            .unwrap_or_default();
+        let tick_now = Instant::now();
 
         for seat in &proj.seats {
             if seat.paused_at.is_some() {
+                backoff.keepalive.clear(&team_id, &seat.seat_id);
                 continue;
             }
             let key = (team_id.clone(), seat.seat_id.clone());
@@ -378,6 +389,7 @@ pub fn tick_once(
             } = seat.address
             else {
                 backoff.clear(&key);
+                backoff.keepalive.clear(&team_id, &seat.seat_id);
                 continue;
             };
             let target_address = match machine {
@@ -390,6 +402,19 @@ pub fn tick_once(
                 .map_err(|e| format!("failed listing undelivered inbox: {e}"))?;
             if undelivered.is_empty() {
                 backoff.clear(&key);
+                if seat.role == SeatRole::Supervisor
+                    && let Some(core) = core
+                {
+                    backoff.keepalive.maybe_ping(
+                        &proj,
+                        seat,
+                        project_cfg.keepalive_interval(&seat.name),
+                        false,
+                        listed_terminals.as_deref(),
+                        core,
+                        tick_now,
+                    );
+                }
                 continue;
             }
             let Some(latest) = undelivered.last() else {
@@ -450,12 +475,15 @@ pub fn tick_once(
             }
             let only_if = match ring_condition(state) {
                 Ring::Wait => {
+                    if seat.role == SeatRole::Supervisor {
+                        backoff.keepalive.record_activity(&team_id, &seat.seat_id, tick_now);
+                    }
                     backoff.stall.check_working(
                         store,
                         seat,
                         active_dispatch_for_seat(&proj, &seat.seat_id),
                         undelivered.len(),
-                        Instant::now(),
+                        tick_now,
                         || crate::stall::hash_screen(core, &target_address),
                     );
                     continue;
@@ -488,6 +516,9 @@ pub fn tick_once(
                     record_doorbell(store, &actor, &team_id, &seat.name, max_seq, outcome);
                     backoff.clear(&key);
                     backoff.mark_ready(&target_address);
+                    if seat.role == SeatRole::Supervisor {
+                        backoff.keepalive.record_activity(&team_id, &seat.seat_id, tick_now);
+                    }
                     deliveries += 1;
                 }
                 Err(HcError::Refused {
@@ -599,12 +630,18 @@ pub fn handle_core_notice(
                 ) =>
                 {
                     backoff.mark_ready(&event.terminal);
+                    if seat.role == SeatRole::Supervisor {
+                        backoff.keepalive.record_activity(&team_id, &seat.seat_id, now);
+                    }
                 }
                 TerminalChange::Status { .. } => {
                     backoff.pending_blocks.remove(&event.terminal);
                 }
                 TerminalChange::Finished(ended) | TerminalChange::Lost(ended) => {
                     backoff.pending_blocks.remove(&event.terminal);
+                    if seat.role == SeatRole::Supervisor {
+                        backoff.keepalive.clear(&team_id, &seat.seat_id);
+                    }
                     if let Some(dispatch_id) = active_dispatch_for_seat(&proj, &seat.seat_id) {
                         let stop_reason = if matches!(event.change, TerminalChange::Lost(_)) {
                             "lost"

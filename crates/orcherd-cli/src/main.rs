@@ -21,6 +21,7 @@ pub mod daemon;
 pub mod freeze;
 pub mod herdr_space;
 pub mod identity;
+pub mod keepalive;
 pub mod mod_install;
 pub mod model_check;
 pub mod output;

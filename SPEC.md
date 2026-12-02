@@ -89,6 +89,14 @@ template = "studio-crew"
 bootstrap_symlinks = [".env", ".venv", "node_modules", "formats/gta6/.venv", "formats/gta6/work"]
 # Optional relative paths copied (not symlinked) into a new child worktree:
 bootstrap_copies = []
+# Optional supervisor prompt-cache keepalive interval in minutes (0 or omitted = off).
+# Only pings when the team has active dispatches, in-progress/review tasks, or pending gates,
+# never when idle, frozen, stopped, or mid-turn.
+supervisor_keepalive_minutes = 12
+
+# Optional per-seat keepalive override (`0` disables for that seat):
+[seats.director]
+keepalive_minutes = 4
 
 # Optional per-agent base launch argv. Replaces the built-in binary and base flags;
 # --model and resume flags are still appended by `orcherd spawn`.

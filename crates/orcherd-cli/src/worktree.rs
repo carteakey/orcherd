@@ -54,6 +54,8 @@ pub struct ProjectConfigFile {
     #[serde(default)]
     pub agents: BTreeMap<String, AgentConfigSection>,
     #[serde(default)]
+    pub seats: BTreeMap<String, SeatConfigSection>,
+    #[serde(default)]
     pub team: TeamConfigSection,
 }
 
@@ -61,6 +63,13 @@ pub struct ProjectConfigFile {
 pub struct AgentConfigSection {
     #[serde(default)]
     pub argv: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct SeatConfigSection {
+    /// Override `[team].supervisor_keepalive_minutes` for this seat (`0` disables).
+    #[serde(default)]
+    pub keepalive_minutes: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -73,8 +82,26 @@ pub struct TeamConfigSection {
     pub goal: Option<String>,
     #[serde(default)]
     pub name: Option<String>,
+    /// Optional interval (minutes) for supervisor prompt-cache keepalive pings while
+    /// work is in flight (#15). `None` or `Some(0)` disables keepalive.
+    #[serde(default)]
+    pub supervisor_keepalive_minutes: Option<u64>,
     #[serde(default)]
     pub template: Option<String>,
+}
+
+impl ProjectConfigFile {
+    /// Effective keepalive interval for `seat_name`, honoring per-seat overrides
+    /// (`[seats.<name>].keepalive_minutes`) over `[team].supervisor_keepalive_minutes`.
+    /// Returns `None` when disabled (`None` or `Some(0)`).
+    pub fn keepalive_interval(&self, seat_name: &str) -> Option<Duration> {
+        let minutes = self
+            .seats
+            .get(seat_name)
+            .and_then(|s| s.keepalive_minutes)
+            .or(self.team.supervisor_keepalive_minutes)?;
+        (minutes > 0).then(|| Duration::from_secs(minutes.saturating_mul(60)))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

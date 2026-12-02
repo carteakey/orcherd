@@ -131,6 +131,12 @@ name = "shorts"
 template = "studio-crew"
 bootstrap_symlinks = [".env", ".venv", "node_modules", "work"]
 bootstrap_copies = []
+# Optional: keep the supervisor's prompt cache warm while work is in flight (0/omitted = off).
+supervisor_keepalive_minutes = 12
+
+# Optional per-seat keepalive override (e.g. 4 min for a 5-min ephemeral cache, 0 to disable):
+[seats.director]
+keepalive_minutes = 4
 
 [agents.antigravity]
 argv = ["agy", "--dangerously-skip-permissions"]
