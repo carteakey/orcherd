@@ -210,3 +210,86 @@ fn seat_abandon_returns_task_ready_and_clears_unread_dispatch_inbox() {
         "abandoned dispatch must not stay unread in inbox: {unread:?}"
     );
 }
+
+#[test]
+fn seat_pause_and_resume_affect_only_target_seat_and_require_supervisor() {
+    let (mut store, team_id) = setup_team();
+
+    // Non-supervisor worker cannot pause or resume seats.
+    let worker = Actor::Seat {
+        team_id: Some(team_id.clone()),
+        seat_name: "zcode1".to_owned(),
+        terminal: None,
+    };
+    let err = store
+        .apply(
+            &worker,
+            RequestEnvelope::new(Op::SeatPause {
+                seat: "zcode2".to_owned(),
+                reason: Some("hold".to_owned()),
+            })
+            .with_team(&team_id),
+        )
+        .unwrap_err();
+    assert!(matches!(err, Error::PermissionDenied(_)), "expected permission denied, got {err:?}");
+
+    // Supervisor can pause zcode1 without freezing the team or affecting zcode2.
+    let super_actor = Actor::Seat {
+        team_id: Some(team_id.clone()),
+        seat_name: "super".to_owned(),
+        terminal: None,
+    };
+    let ReceiptData::Seat(paused) = store
+        .apply(
+            &super_actor,
+            RequestEnvelope::new(Op::SeatPause {
+                seat: "zcode1".to_owned(),
+                reason: Some("Stop and read updated brief".to_owned()),
+            })
+            .with_team(&team_id),
+        )
+        .unwrap()
+        .data
+    else {
+        panic!("expected Seat receipt");
+    };
+    assert!(paused.paused_at.is_some());
+
+    let ReceiptData::TeamStatus(proj) = store
+        .apply(&human(), RequestEnvelope::new(Op::Status).with_team(&team_id))
+        .unwrap()
+        .data
+    else {
+        panic!("expected TeamStatus");
+    };
+    assert!(proj.team.paused_at.is_none(), "team must remain unfrozen");
+    assert!(proj.seats.iter().find(|s| s.name == "zcode1").unwrap().paused_at.is_some());
+    assert!(proj.seats.iter().find(|s| s.name == "zcode2").unwrap().paused_at.is_none());
+
+    // A Notice inbox item was queued for the paused seat.
+    let ReceiptData::Inbox(items) = store
+        .apply(
+            &worker,
+            RequestEnvelope::new(Op::InboxRead { peek: true, seat: None, limit: None })
+                .with_team(&team_id),
+        )
+        .unwrap()
+        .data
+    else {
+        panic!("expected Inbox");
+    };
+    assert!(items.iter().any(|i| i.kind == InboxKind::Notice && i.body.contains("updated brief")));
+
+    // Supervisor resumes zcode1; paused_at clears.
+    let ReceiptData::Seat(resumed) = store
+        .apply(
+            &super_actor,
+            RequestEnvelope::new(Op::SeatResume { seat: "zcode1".to_owned() }).with_team(&team_id),
+        )
+        .unwrap()
+        .data
+    else {
+        panic!("expected Seat receipt");
+    };
+    assert!(resumed.paused_at.is_none());
+}

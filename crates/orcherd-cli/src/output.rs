@@ -47,8 +47,9 @@ pub fn format_receipt(receipt: &Receipt, json: bool) -> String {
             out.push_str(&format!("Seats ({}):\n", proj.seats.len()));
             for seat in &proj.seats {
                 let unread = proj.unread_counts.get(&seat.name).copied().unwrap_or(0);
+                let paused_tag = if seat.paused_at.is_some() { " [PAUSED]" } else { "" };
                 out.push_str(&format!(
-                    "  - {} [{}] agent={} address={} unread={}\n",
+                    "  - {} [{}] agent={} address={} unread={}{paused_tag}\n",
                     seat.name, seat.role, seat.agent, seat.address, unread
                 ));
             }
@@ -399,6 +400,8 @@ Usage:
   orcherd seat remove <seat> [--json]
   orcherd seat handoff --to <seat> [--json]
   orcherd seat brief <seat> --brief-file <path> [--json]   (standing role brief; re-sent on every fresh launch)
+  orcherd seat pause <seat> [--reason <text>|--reason-file <path>] [--json]   (interrupt & pause one seat without freezing the team)
+  orcherd seat resume <seat> [--json]   (unpause one seat and deliver queued doorbells)
 ",
         "task" => "\
 orcherd task — Manage the Task Board and DAG dependencies

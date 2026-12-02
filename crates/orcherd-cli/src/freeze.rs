@@ -82,7 +82,7 @@ struct FreezeReport<'a> {
 /// Interrupts the seats whose terminals report `working`, with `hc interrupt` (which knows
 /// each agent's stop key). Idle seats are left alone: a stop key at an idle prompt can clear
 /// or quit it. Without a reachable herdr-core nothing is interrupted.
-fn interrupt_working_seats(seats: impl Iterator<Item = (String, String)>) -> Vec<String> {
+pub(crate) fn interrupt_working_seats(seats: impl Iterator<Item = (String, String)>) -> Vec<String> {
     let Some(core) = Endpoint::resolve_env().ok().and_then(|ep| Core::connect(&ep).ok()) else {
         return Vec::new();
     };

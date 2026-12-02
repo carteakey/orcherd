@@ -34,7 +34,7 @@ ORCHERD spawn --seat <seat_name> --agent <agent> --worktree <current|new-child> 
 - **Another round on finished work** (an owner note after a PASS): run `ORCHERD task reopen <task_id> --spec-file <followup.md>` instead of creating a new task. The same assignee and reviewer get it, and the task keeps its review round, so the third FIX still escalates.
 - **Standing briefs** (a reviewer's rubric, a builder's house rules): `ORCHERD seat brief <seat> --brief-file <brief.md>`. The seat gets it now and again whenever it starts in a fresh terminal, so don't resend it as a message each round.
 
-- **Emergency stop (supervisor)**: when work must stop now (a destructive command, a wrong target, a bad data write), run `ORCHERD freeze --reason "<why>"`. Every seat is notified, seats mid-turn are interrupted, and new spawns, claims, and assignments are refused until `ORCHERD unfreeze`. Use it instead of a bulletin post, which busy seats read late.
+- **Emergency stop (supervisor)**: when work must stop now (a destructive command, a wrong target, a bad data write), run `ORCHERD freeze --reason "<why>"`. Every seat is notified, seats mid-turn are interrupted, and new spawns, claims, and assignments are refused until `ORCHERD unfreeze`. Use it instead of a bulletin post, which busy seats read late. To interrupt and hold **one** busy worker without freezing the whole team, run `ORCHERD seat pause <seat> --reason "<why>"` and later `ORCHERD seat resume <seat>`.
 
 Always:
 - **Wait for the doorbell after dispatching**: Let `orcherd daemon` wake you. Polling `inbox` or `seat read` in a loop wastes tokens and races with delivery receipts.

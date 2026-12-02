@@ -142,6 +142,66 @@ pub fn handle_seat(args: &[String], global: &GlobalFlags) -> Result<i32, String>
             let (seat, brief) = target_and_text(rest, "seat brief <seat>", "--brief")?;
             execute_op(Op::SeatBrief { seat, brief }, global)
         }
+        "pause" => {
+            let mut seat = None;
+            let mut reason = None;
+            let mut reason_file = None;
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--reason" => {
+                        i += 1;
+                        reason = Some(req_val(rest, i, "--reason")?.to_owned());
+                    }
+                    "--reason-file" => {
+                        i += 1;
+                        reason_file = Some(PathBuf::from(req_val(rest, i, "--reason-file")?));
+                    }
+                    val if !val.starts_with('-') && seat.is_none() => seat = Some(val.to_owned()),
+                    other => return Err(format!("unknown `seat pause` option `{other}`")),
+                }
+                i += 1;
+            }
+            let seat = seat.ok_or_else(|| "`seat pause <seat>` requires a seat name".to_owned())?;
+            let reason = read_optional_file_or_inline(reason_file.as_deref(), reason, "--reason-file")?;
+            let receipt = run_op_raw(Op::SeatPause { seat, reason }, global)?;
+            if let ReceiptData::Seat(ref s) = receipt.data
+                && let Address::Core { ref machine, ref terminal } = s.address
+            {
+                let addr = match machine {
+                    Some(m) if !terminal.contains('/') => format!("{m}/{terminal}"),
+                    _ => terminal.clone(),
+                };
+                let _ = crate::freeze::interrupt_working_seats(std::iter::once((s.name.clone(), addr)));
+            }
+            outln!("{}", format_receipt(&receipt, global.json));
+            Ok(0)
+        }
+        "resume" => {
+            let seat = rest
+                .first()
+                .ok_or_else(|| "`seat resume <seat>` requires a seat name".to_owned())?
+                .clone();
+            let receipt = run_op_raw(Op::SeatResume { seat }, global)?;
+            if let ReceiptData::Seat(ref s) = receipt.data
+                && let Ok(ep) = Endpoint::resolve_env()
+                && let Ok(core) = Core::connect(&ep)
+            {
+                let state_dir = crate::identity::resolve_state_dir();
+                let db_path = crate::identity::resolve_db_path(&state_dir);
+                if let Ok(mut store) = orcherd_core::Store::open(&db_path) {
+                    let _ = crate::daemon::ring_seat_if_no_daemon(
+                        &mut store,
+                        &state_dir,
+                        &core,
+                        &receipt.team_id,
+                        &s.name,
+                    );
+                }
+            }
+            outln!("{}", format_receipt(&receipt, global.json));
+            Ok(0)
+        }
         other => Err(format!("unknown `seat` subcommand `{other}`")),
     }
 }

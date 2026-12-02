@@ -79,6 +79,13 @@ pub enum Op {
         seat: String,
         brief: String,
     },
+    SeatPause {
+        seat: String,
+        reason: Option<String>,
+    },
+    SeatResume {
+        seat: String,
+    },
     TaskCreate {
         title: Option<String>,
         spec: String,
@@ -258,6 +265,8 @@ impl Op {
             Self::SeatRemove { .. } => "seat_remove",
             Self::SeatHandoff { .. } => "seat_handoff",
             Self::SeatBrief { .. } => "seat_brief",
+            Self::SeatPause { .. } => "seat_pause",
+            Self::SeatResume { .. } => "seat_resume",
             Self::TaskCreate { .. } => "task_create",
             Self::TaskList { .. } => "task_list",
             Self::TaskArchive { .. } => "task_archive",

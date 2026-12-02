@@ -28,8 +28,8 @@ mod tasks;
 use archive::{exec_bulletin_archive, exec_bulletin_list, exec_task_archive};
 use receipts::{ReceiptKey, ReceiptLookup, lookup_receipt, store_receipt};
 use supervise::{
-    clear_seat_address_if_bound, exec_freeze, exec_seat_brief, exec_task_reopen,
-    refuse_if_finished, refuse_if_frozen,
+    clear_seat_address_if_bound, exec_freeze, exec_seat_brief, exec_seat_pause, exec_seat_resume,
+    exec_task_reopen, refuse_if_finished, refuse_if_frozen,
 };
 use tasks::{exec_task_assign, exec_task_claim, exec_task_create, exec_task_land, exec_task_update};
 
@@ -319,6 +319,8 @@ fn exec_team_op(conn: &Connection, team_id: &str, actor: &Actor, now: &str, op: 
         Op::Freeze { reason } => exec_freeze(conn, team_id, actor, now, Some(&reason)),
         Op::Unfreeze => exec_freeze(conn, team_id, actor, now, None),
         Op::SeatBrief { seat, brief } => exec_seat_brief(conn, team_id, actor, now, &seat, &brief),
+        Op::SeatPause { seat, reason } => exec_seat_pause(conn, team_id, actor, now, &seat, reason.as_deref()),
+        Op::SeatResume { seat } => exec_seat_resume(conn, team_id, actor, now, &seat),
         Op::TaskReopen { task, spec } => exec_task_reopen(conn, team_id, actor, now, &task, &spec),
         Op::TaskLand { task_id, commit_sha, base_branch, pushed, gates } => exec_task_land(conn, team_id, actor, now, &task_id, &commit_sha, &base_branch, pushed, gates),
         Op::DaemonRecordDoorbell { seat, rung_through_seq, outcome } => exec_daemon_record_doorbell(conn, team_id, now, &seat, rung_through_seq, outcome),

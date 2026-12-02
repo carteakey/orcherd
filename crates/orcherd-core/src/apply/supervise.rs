@@ -135,6 +135,70 @@ pub(super) fn exec_seat_brief(conn: &Connection, team_id: &str, actor: &Actor, n
     Ok(OpOutcome::simple(team_id, Some(updated.seat_id.clone()), ReceiptData::Seat(Box::new(updated))))
 }
 
+/// Pauses a single seat (`seats.paused_at = now`) without freezing the team (#19).
+/// Supervisor or human only. The daemon stops ringing this seat until resumed.
+pub(super) fn exec_seat_pause(
+    conn: &Connection,
+    team_id: &str,
+    actor: &Actor,
+    now: &str,
+    seat: &str,
+    reason: Option<&str>,
+) -> Result<OpOutcome> {
+    require_supervisor(conn, team_id, actor, "pause a seat")?;
+    let s = resolve_seat(conn, team_id, seat)?;
+    conn.execute(
+        "UPDATE seats SET paused_at = ?1, updated_at = ?1 WHERE team_id = ?2 AND seat_id = ?3",
+        params![now, team_id, s.seat_id],
+    )?;
+    let detail = reason
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+        .unwrap_or("Paused by supervisor. Hold off until resumed.");
+    write_inbox(
+        conn,
+        team_id,
+        &s.name,
+        actor.actor_name(),
+        InboxKind::Notice,
+        &s.seat_id,
+        "Seat paused",
+        detail,
+        now,
+    )?;
+    let updated = resolve_seat(conn, team_id, &s.seat_id)?;
+    Ok(OpOutcome {
+        team_id: team_id.to_string(),
+        ref_id: Some(updated.seat_id.clone()),
+        next: Some(format!("Resume with: orcherd seat resume {}", updated.name)),
+        audit_detail: None,
+        data: ReceiptData::Seat(Box::new(updated)),
+    })
+}
+
+/// Resumes a single paused seat (`seats.paused_at = NULL`) so queued doorbells deliver (#19).
+/// Supervisor or human only.
+pub(super) fn exec_seat_resume(
+    conn: &Connection,
+    team_id: &str,
+    actor: &Actor,
+    now: &str,
+    seat: &str,
+) -> Result<OpOutcome> {
+    require_supervisor(conn, team_id, actor, "resume a seat")?;
+    let s = resolve_seat(conn, team_id, seat)?;
+    conn.execute(
+        "UPDATE seats SET paused_at = NULL, updated_at = ?1 WHERE team_id = ?2 AND seat_id = ?3",
+        params![now, team_id, s.seat_id],
+    )?;
+    let updated = resolve_seat(conn, team_id, &s.seat_id)?;
+    Ok(OpOutcome::simple(
+        team_id,
+        Some(updated.seat_id.clone()),
+        ReceiptData::Seat(Box::new(updated)),
+    ))
+}
+
 /// Reopens a finished task for another round with a follow-up brief, back to the same
 /// assignee and reviewer. The task keeps its review round, so the third FIX escalates across
 /// owner-directed rounds too instead of resetting with each new task.
