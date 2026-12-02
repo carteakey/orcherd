@@ -1,0 +1,333 @@
+//! Task board operations: creation with priority, priority/status updates,
+//! and per-seat WIP-limited claims and assignments (#3).
+
+use rusqlite::{Connection, params};
+use serde_json::json;
+
+use super::OpOutcome;
+use super::supervise::{refuse_if_finished, require_supervisor};
+use crate::error::{Error, Result};
+use crate::store::{
+    check_reviewer_blindness, derive_title, list_active_tasks_for_seat, new_id, resolve_task,
+    unblock_ready_dag_tasks, write_inbox,
+};
+use crate::types::{
+    Actor, DEFAULT_SEAT_WIP_LIMIT, InboxKind, Op, ReceiptData, TaskPriority, TaskStatus,
+};
+
+/// Enforces the per-seat WIP limit (`DEFAULT_SEAT_WIP_LIMIT`).
+///
+/// Returns `Ok(None)` when the seat is under the limit, `Ok(Some(audit_json))` when
+/// a supervisor or human explicitly overrides the limit, and an error otherwise.
+fn enforce_wip_limit(
+    conn: &Connection,
+    team_id: &str,
+    actor: &Actor,
+    seat_name: &str,
+    exclude_task_id: Option<&str>,
+    override_wip: bool,
+) -> Result<Option<String>> {
+    let active = list_active_tasks_for_seat(conn, team_id, seat_name, exclude_task_id)?;
+    if active.len() < DEFAULT_SEAT_WIP_LIMIT {
+        return Ok(None);
+    }
+    let active_ids: Vec<&str> = active.iter().map(|t| t.task_id.as_str()).collect();
+    if override_wip {
+        require_supervisor(conn, team_id, actor, "override the per-seat WIP limit")?;
+        return Ok(Some(
+            json!({
+                "wip_override": true,
+                "seat": seat_name,
+                "wip_limit": DEFAULT_SEAT_WIP_LIMIT,
+                "active_tasks": active_ids,
+            })
+            .to_string(),
+        ));
+    }
+    Err(Error::validation(format!(
+        "seat '{seat_name}' is at its WIP limit ({DEFAULT_SEAT_WIP_LIMIT} active task(s): {}); finish active work first or have the supervisor pass `--override`",
+        active_ids.join(", ")
+    )))
+}
+
+pub(super) fn exec_task_create(
+    conn: &Connection,
+    team_id: &str,
+    actor: &Actor,
+    now: &str,
+    op: Op,
+) -> Result<OpOutcome> {
+    let Op::TaskCreate {
+        title,
+        spec,
+        priority,
+        deps,
+        assign,
+        reviewer,
+        issue_ref,
+        parent_id,
+        placement,
+    } = op
+    else {
+        return Err(Error::validation("expected TaskCreate"));
+    };
+    if spec.trim().is_empty() {
+        return Err(Error::validation("task spec must not be empty"));
+    }
+    let clean_assign = assign
+        .as_deref()
+        .map(|s| s.trim().trim_start_matches('@'))
+        .filter(|s| !s.is_empty());
+    let clean_reviewer = reviewer
+        .as_deref()
+        .map(|s| s.trim().trim_start_matches('@'))
+        .filter(|s| !s.is_empty());
+
+    if let (Some(a), Some(r)) = (clean_assign, clean_reviewer) {
+        check_reviewer_blindness(conn, team_id, a, r)?;
+    }
+
+    let mut canonical_deps = Vec::with_capacity(deps.len());
+    let mut all_deps_completed = true;
+    for dep_ref in &deps {
+        let dep_task = resolve_task(conn, team_id, dep_ref)?;
+        if dep_task.status != TaskStatus::Completed {
+            all_deps_completed = false;
+        }
+        canonical_deps.push(dep_task.task_id);
+    }
+
+    let initial_status = if !canonical_deps.is_empty() && !all_deps_completed {
+        TaskStatus::Pending
+    } else if clean_assign.is_some() {
+        TaskStatus::Assigned
+    } else {
+        TaskStatus::Ready
+    };
+
+    let task_id = new_id("task");
+    let final_title = title
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map_or_else(|| derive_title(&spec), str::to_string);
+    let deps_json = serde_json::to_string(&canonical_deps)?;
+
+    conn.execute(
+        "INSERT INTO tasks (task_id, team_id, parent_id, title, spec, placement, priority, status, deps, assignee_seat, reviewer_seat, review_round, issue_ref, created_by, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0, ?12, ?13, ?14, ?14)",
+        params![
+            task_id,
+            team_id,
+            parent_id,
+            final_title,
+            spec,
+            placement,
+            priority.as_str(),
+            initial_status.as_str(),
+            deps_json,
+            clean_assign,
+            clean_reviewer,
+            issue_ref,
+            actor.actor_name(),
+            now
+        ],
+    )?;
+
+    if let Some(assignee) = clean_assign
+        && initial_status != TaskStatus::Pending
+    {
+        write_inbox(
+            conn,
+            team_id,
+            assignee,
+            actor.actor_name(),
+            InboxKind::Assigned,
+            &task_id,
+            &final_title,
+            &spec,
+            now,
+        )?;
+    }
+
+    let created = resolve_task(conn, team_id, &task_id)?;
+    Ok(OpOutcome::simple(
+        team_id,
+        Some(created.task_id.clone()),
+        ReceiptData::Task(Box::new(created)),
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn exec_task_assign(
+    conn: &Connection,
+    team_id: &str,
+    actor: &Actor,
+    now: &str,
+    task_ref: &str,
+    to_seat: &str,
+    reviewer: Option<&str>,
+    spec: Option<&str>,
+    override_wip: bool,
+) -> Result<OpOutcome> {
+    let task = resolve_task(conn, team_id, task_ref)?;
+    refuse_if_finished(&task, "task assign")?;
+    let clean_to = to_seat.trim().trim_start_matches('@');
+    if clean_to.is_empty() {
+        return Err(Error::validation("assignee seat must not be empty"));
+    }
+    let effective_reviewer = reviewer
+        .map(|r| r.trim().trim_start_matches('@').to_string())
+        .or_else(|| task.reviewer_seat.clone());
+    if let Some(rev) = effective_reviewer.as_deref() {
+        check_reviewer_blindness(conn, team_id, clean_to, rev)?;
+    }
+    let new_spec = spec.unwrap_or(&task.spec);
+    let new_status = match task.status {
+        TaskStatus::Ready => TaskStatus::Assigned,
+        other => other,
+    };
+    let audit_detail = if new_status != TaskStatus::Pending {
+        enforce_wip_limit(
+            conn,
+            team_id,
+            actor,
+            clean_to,
+            Some(&task.task_id),
+            override_wip,
+        )?
+    } else {
+        None
+    };
+    conn.execute(
+        "UPDATE tasks SET assignee_seat = ?1, reviewer_seat = ?2, spec = ?3, status = ?4, updated_at = ?5 WHERE task_id = ?6",
+        params![
+            clean_to,
+            effective_reviewer,
+            new_spec,
+            new_status.as_str(),
+            now,
+            task.task_id
+        ],
+    )?;
+    // Pending tasks wait on unfinished deps; `unblock_ready_dag_tasks` will notify
+    // the assignee once prerequisites complete (matching `exec_task_create`).
+    if new_status != TaskStatus::Pending {
+        write_inbox(
+            conn,
+            team_id,
+            clean_to,
+            actor.actor_name(),
+            InboxKind::Assigned,
+            &task.task_id,
+            &task.title,
+            new_spec,
+            now,
+        )?;
+    }
+    let updated = resolve_task(conn, team_id, &task.task_id)?;
+    let mut outcome = OpOutcome::simple(
+        team_id,
+        Some(updated.task_id.clone()),
+        ReceiptData::Task(Box::new(updated)),
+    );
+    outcome.audit_detail = audit_detail;
+    Ok(outcome)
+}
+
+pub(super) fn exec_task_claim(
+    conn: &Connection,
+    team_id: &str,
+    actor: &Actor,
+    now: &str,
+    task_ref: &str,
+    override_wip: bool,
+) -> Result<OpOutcome> {
+    let Actor::Seat { seat_name, .. } = actor else {
+        return Err(Error::validation("only an agent seat may claim a task"));
+    };
+    let clean_seat = seat_name.trim().trim_start_matches('@');
+    let task = resolve_task(conn, team_id, task_ref)?;
+    if let Some(rev) = task.reviewer_seat.as_deref() {
+        check_reviewer_blindness(conn, team_id, clean_seat, rev)?;
+    }
+    let can_claim = task.status == TaskStatus::Ready
+        || (task.status == TaskStatus::Assigned && task.assignee_seat.as_deref() == Some(clean_seat));
+    if !can_claim {
+        return Err(Error::validation(format!(
+            "task '{}' is not claimable (status: {})",
+            task.task_id, task.status
+        )));
+    }
+    let audit_detail = enforce_wip_limit(
+        conn,
+        team_id,
+        actor,
+        clean_seat,
+        Some(&task.task_id),
+        override_wip,
+    )?;
+    let changed = conn.execute(
+        "UPDATE tasks SET status = 'in_progress', assignee_seat = ?1, updated_at = ?2 WHERE task_id = ?3 AND status IN ('ready', 'assigned')",
+        params![clean_seat, now, task.task_id],
+    )?;
+    if changed == 0 {
+        return Err(Error::validation(format!(
+            "task '{}' was already claimed",
+            task.task_id
+        )));
+    }
+    let updated = resolve_task(conn, team_id, &task.task_id)?;
+    let mut outcome = OpOutcome::simple(
+        team_id,
+        Some(updated.task_id.clone()),
+        ReceiptData::Task(Box::new(updated)),
+    );
+    outcome.audit_detail = audit_detail;
+    Ok(outcome)
+}
+
+/// Moves a task's status and/or priority directly. Supervisor or human only: workers settle
+/// tasks through `done` (so blind review runs) rather than setting status directly.
+pub(super) fn exec_task_update(
+    conn: &Connection,
+    team_id: &str,
+    actor: &Actor,
+    now: &str,
+    task_id: &str,
+    status: Option<TaskStatus>,
+    priority: Option<TaskPriority>,
+) -> Result<OpOutcome> {
+    require_supervisor(conn, team_id, actor, "update a task")?;
+    if status.is_none() && priority.is_none() {
+        return Err(Error::validation(
+            "`task update` requires `--status <status>` and/or `--priority <P0..P3>`",
+        ));
+    }
+    let task = resolve_task(conn, team_id, task_id)?;
+    let new_status = status.unwrap_or(task.status);
+    let new_priority = priority.unwrap_or(task.priority);
+    let completed_at = if status == Some(TaskStatus::Completed) {
+        Some(now)
+    } else {
+        task.completed_at.as_deref()
+    };
+    conn.execute(
+        "UPDATE tasks SET status = ?1, priority = ?2, completed_at = ?3, updated_at = ?4 WHERE task_id = ?5",
+        params![
+            new_status.as_str(),
+            new_priority.as_str(),
+            completed_at,
+            now,
+            task.task_id
+        ],
+    )?;
+    if status == Some(TaskStatus::Completed) {
+        let _ = unblock_ready_dag_tasks(conn, team_id, actor, now)?;
+    }
+    let updated = resolve_task(conn, team_id, &task.task_id)?;
+    Ok(OpOutcome::simple(
+        team_id,
+        Some(updated.task_id.clone()),
+        ReceiptData::Task(Box::new(updated)),
+    ))
+}

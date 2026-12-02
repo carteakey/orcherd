@@ -154,7 +154,7 @@ To avoid both Herding v1's brittle pane bindings and Orca's hourly OAuth sign-ou
 
 ## 4. SQLite Schema (`store.sqlite3`)
 
-Opened with `PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;`. Versioned via `PRAGMA user_version` (currently 3; v2 adds `teams.paused_reason`, the reason `orcherd freeze` records and every refused caller sees; v3 adds `mutation_receipts.team_id` so `--request-id` scopes per team). Migrations are additive and run on open. Any binary seeing `user_version > SCHEMA_VERSION` returns `Error::SchemaTooNew { found, supported }` without writing.
+Opened with `PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;`. Versioned via `PRAGMA user_version` (currently 4; v2 adds `teams.paused_reason`, the reason `orcherd freeze` records and every refused caller sees; v3 adds `mutation_receipts.team_id` so `--request-id` scopes per team; v4 adds `tasks.priority` (`P0`–`P3`, default `P2`) for priority-then-age ordering). Migrations are additive and run on open. Any binary seeing `user_version > SCHEMA_VERSION` returns `Error::SchemaTooNew { found, supported }` without writing.
 
 ```sql
 CREATE TABLE teams (
@@ -204,6 +204,8 @@ CREATE TABLE tasks (
     title               TEXT NOT NULL,
     spec                TEXT NOT NULL,
     placement           TEXT,
+    priority            TEXT NOT NULL DEFAULT 'P2'
+                        CHECK(priority IN ('P0', 'P1', 'P2', 'P3')),
     status              TEXT NOT NULL DEFAULT 'ready'
                         CHECK(status IN (
                             'pending', 'ready', 'assigned', 'in_progress',

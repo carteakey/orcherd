@@ -5,7 +5,7 @@ use rusqlite::Connection;
 use crate::error::{Error, Result};
 
 /// Current supported SQLite schema version (`PRAGMA user_version`).
-pub const SCHEMA_VERSION: u32 = 3;
+pub const SCHEMA_VERSION: u32 = 4;
 
 const SCHEMA_V1_DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS teams (
@@ -235,16 +235,38 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
     }
     if found < 2 {
         // v2: why a team is frozen (`orcherd freeze`), shown to every caller it refuses.
-        conn.execute_batch("ALTER TABLE teams ADD COLUMN paused_reason TEXT;")?;
+        add_column_if_missing(conn, "teams", "paused_reason", "TEXT")?;
     }
     if found < 3 {
         // v3: scope `mutation_receipts` by `team_id` so `--request-id` never collides across teams.
         migrate_v3_mutation_receipts(conn)?;
     }
+    if found < 4 {
+        // v4: task priority (P0..P3, default P2) for mechanical priority-then-age ordering (#3).
+        add_column_if_missing(
+            conn,
+            "tasks",
+            "priority",
+            "TEXT NOT NULL DEFAULT 'P2' CHECK(priority IN ('P0', 'P1', 'P2', 'P3'))",
+        )?;
+    }
     if found < SCHEMA_VERSION {
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
     }
 
+    Ok(())
+}
+
+/// Adds a column to `table` only when it is not already present (checked via `PRAGMA table_info`).
+fn add_column_if_missing(conn: &Connection, table: &str, column: &str, definition: &str) -> Result<()> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table});"))?;
+    let exists = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .filter_map(std::result::Result::ok)
+        .any(|name| name == column);
+    if !exists {
+        conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {definition};"))?;
+    }
     Ok(())
 }
 

@@ -8,8 +8,8 @@ use crate::{
     output::{format_receipt, print_value},
 };
 use orcherd_core::{
-    Address, Confidence, DoneOutcome, GateStatus, Op, PostKind, Receipt, ReceiptData, TaskStatus,
-    TeamProjection, VerdictKind,
+    Address, Confidence, DoneOutcome, GateStatus, Op, PostKind, Receipt, ReceiptData,
+    TaskPriority, TaskStatus, TeamProjection, VerdictKind,
 };
 use orcherd_hc::{Core, Endpoint};
 use std::{env, path::PathBuf, str::FromStr, time::Duration};
@@ -271,6 +271,7 @@ pub fn handle_task(args: &[String], global: &GlobalFlags) -> Result<i32, String>
             let mut title = None;
             let mut spec = None;
             let mut spec_file = None;
+            let mut priority = TaskPriority::default();
             let mut deps = Vec::new();
             let mut assign = None;
             let mut reviewer = None;
@@ -291,6 +292,11 @@ pub fn handle_task(args: &[String], global: &GlobalFlags) -> Result<i32, String>
                     "--spec" => {
                         i += 1;
                         spec = Some(req_val(rest, i, "--spec")?.to_owned());
+                    }
+                    "--priority" => {
+                        i += 1;
+                        priority = TaskPriority::from_str(req_val(rest, i, "--priority")?)
+                            .map_err(|e| e.to_string())?;
                     }
                     "--deps" => {
                         i += 1;
@@ -325,6 +331,7 @@ pub fn handle_task(args: &[String], global: &GlobalFlags) -> Result<i32, String>
                 Op::TaskCreate {
                     title,
                     spec,
+                    priority,
                     deps,
                     assign,
                     reviewer,
@@ -372,6 +379,7 @@ pub fn handle_task(args: &[String], global: &GlobalFlags) -> Result<i32, String>
             let mut reviewer = None;
             let mut spec_file = None;
             let mut spec = None;
+            let mut override_wip = false;
             let mut i = 1;
             while i < rest.len() {
                 match rest[i].as_str() {
@@ -391,6 +399,7 @@ pub fn handle_task(args: &[String], global: &GlobalFlags) -> Result<i32, String>
                         i += 1;
                         spec = Some(req_val(rest, i, "--spec")?.to_owned());
                     }
+                    "--override" => override_wip = true,
                     other => return Err(format!("unknown `task assign` option `{other}`")),
                 }
                 i += 1;
@@ -403,20 +412,30 @@ pub fn handle_task(args: &[String], global: &GlobalFlags) -> Result<i32, String>
                     to_seat,
                     reviewer,
                     spec,
+                    override_wip,
                 },
                 global,
             )
         }
         "claim" => {
-            let task_id = rest
-                .first()
-                .ok_or_else(|| "`task claim <task_id>` requires a task ID".to_owned())?
-                .clone();
-            execute_op(Op::TaskClaim { task_id }, global)
+            let mut task_id = None;
+            let mut override_wip = false;
+            for arg in rest {
+                match arg.as_str() {
+                    "--override" => override_wip = true,
+                    val if !val.starts_with('-') && task_id.is_none() => {
+                        task_id = Some(val.to_owned());
+                    }
+                    other => return Err(format!("unknown `task claim` option `{other}`")),
+                }
+            }
+            let task_id = task_id.ok_or_else(|| "`task claim <task_id>` requires a task ID".to_owned())?;
+            execute_op(Op::TaskClaim { task_id, override_wip }, global)
         }
         "update" => {
             let mut task_id = None;
             let mut status = None;
+            let mut priority = None;
             let mut i = 0;
             while i < rest.len() {
                 match rest[i].as_str() {
@@ -431,6 +450,13 @@ pub fn handle_task(args: &[String], global: &GlobalFlags) -> Result<i32, String>
                                 .map_err(|e| e.to_string())?,
                         );
                     }
+                    "--priority" => {
+                        i += 1;
+                        priority = Some(
+                            TaskPriority::from_str(req_val(rest, i, "--priority")?)
+                                .map_err(|e| e.to_string())?,
+                        );
+                    }
                     val if !val.starts_with('-') && task_id.is_none() => {
                         task_id = Some(val.to_owned());
                     }
@@ -439,8 +465,13 @@ pub fn handle_task(args: &[String], global: &GlobalFlags) -> Result<i32, String>
                 i += 1;
             }
             let task_id = task_id.ok_or_else(|| "`task update` requires `<task_id>`".to_owned())?;
-            let status = status.ok_or_else(|| "`task update` requires `--status <status>`".to_owned())?;
-            execute_op(Op::TaskUpdate { task_id, status }, global)
+            if status.is_none() && priority.is_none() {
+                return Err(
+                    "`task update` requires `--status <status>` and/or `--priority <P0..P3>`"
+                        .to_owned(),
+                );
+            }
+            execute_op(Op::TaskUpdate { task_id, status, priority }, global)
         }
         "reopen" => {
             let (task, spec) = target_and_text(rest, "task reopen <task_id>", "--spec")?;

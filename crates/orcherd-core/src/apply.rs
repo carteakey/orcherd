@@ -17,27 +17,30 @@ use crate::templates::seed_template_seats;
 use crate::types::{
     Actor, Address, DispatchState, DoneOutcome, Doorbell, DoorbellOutcome, Gate, GateKind,
     GateStatus, InboxItem, InboxKind, Op, Receipt, ReceiptData, RequestEnvelope, SeatRole,
-    TaskStatus, TemplateKind, VerdictKind,
+    TemplateKind, VerdictKind,
 };
 
 mod receipts;
 mod supervise;
+mod tasks;
 use receipts::{ReceiptKey, ReceiptLookup, lookup_receipt, store_receipt};
 use supervise::{
-    clear_seat_address_if_bound, exec_freeze, exec_seat_brief, exec_task_reopen, exec_task_update,
+    clear_seat_address_if_bound, exec_freeze, exec_seat_brief, exec_task_reopen,
     refuse_if_finished, refuse_if_frozen,
 };
+use tasks::{exec_task_assign, exec_task_claim, exec_task_create, exec_task_update};
 
 struct OpOutcome {
     team_id: String,
     ref_id: Option<String>,
     next: Option<String>,
+    audit_detail: Option<String>,
     data: ReceiptData,
 }
 
 impl OpOutcome {
     fn simple(team_id: &str, ref_id: Option<String>, data: ReceiptData) -> Self {
-        Self { team_id: team_id.to_string(), ref_id, next: None, data }
+        Self { team_id: team_id.to_string(), ref_id, next: None, audit_detail: None, data }
     }
 }
 
@@ -97,7 +100,8 @@ pub fn apply_with_replay(store: &mut Store, actor: &Actor, envelope: RequestEnve
     };
 
     if !read_only {
-        write_audit(&tx, &outcome.team_id, actor, op_name, outcome.ref_id.as_deref(), "{}", &now)?;
+        let detail = outcome.audit_detail.as_deref().unwrap_or("{}");
+        write_audit(&tx, &outcome.team_id, actor, op_name, outcome.ref_id.as_deref(), detail, &now)?;
     }
 
     let receipt = Receipt {
@@ -174,6 +178,7 @@ fn exec_init(
         team_id: team_id.clone(),
         ref_id: Some(team_id),
         next: Some("orcherd status".to_string()),
+        audit_detail: None,
         data: ReceiptData::TeamStatus(Box::new(proj)),
     })
 }
@@ -254,7 +259,7 @@ fn exec_team_op(conn: &Connection, team_id: &str, actor: &Actor, now: &str, op: 
             let question = format!("Approve removal of seat '{}'", target.name);
             let gate = write_gate(conn, team_id, None, None, GateKind::ApprovalRemove, actor.actor_name(), &supervisor, &question, &payload, now)?;
             write_inbox(conn, team_id, &supervisor, actor.actor_name(), InboxKind::Question, &gate.gate_id, &question, &question, now)?;
-            Ok(OpOutcome { team_id: team_id.to_string(), ref_id: Some(gate.gate_id.clone()), next: Some(format!("Human operator must run: orcherd approve {}", gate.gate_id)), data: ReceiptData::Gate(Box::new(gate)) })
+            Ok(OpOutcome { team_id: team_id.to_string(), ref_id: Some(gate.gate_id.clone()), next: Some(format!("Human operator must run: orcherd approve {}", gate.gate_id)), audit_detail: None, data: ReceiptData::Gate(Box::new(gate)) })
         }
         Op::SeatHandoff { to_seat } => {
             let target = resolve_seat(conn, team_id, &to_seat)?;
@@ -262,7 +267,7 @@ fn exec_team_op(conn: &Connection, team_id: &str, actor: &Actor, now: &str, op: 
             let question = format!("Approve supervisor role handoff to '{}'", target.name);
             let gate = write_gate(conn, team_id, None, None, GateKind::ApprovalRole, actor.actor_name(), &target.name, &question, &payload, now)?;
             write_inbox(conn, team_id, &target.name, actor.actor_name(), InboxKind::Question, &gate.gate_id, &question, &question, now)?;
-            Ok(OpOutcome { team_id: team_id.to_string(), ref_id: Some(gate.gate_id.clone()), next: Some(format!("Human operator must run: orcherd approve {}", gate.gate_id)), data: ReceiptData::Gate(Box::new(gate)) })
+            Ok(OpOutcome { team_id: team_id.to_string(), ref_id: Some(gate.gate_id.clone()), next: Some(format!("Human operator must run: orcherd approve {}", gate.gate_id)), audit_detail: None, data: ReceiptData::Gate(Box::new(gate)) })
         }
         op @ Op::TaskCreate { .. } => exec_task_create(conn, team_id, actor, now, op),
         Op::TaskList { status, ready_only } => Ok(OpOutcome::simple(team_id, None, ReceiptData::Tasks(list_tasks(conn, team_id, status, ready_only)?))),
@@ -270,9 +275,9 @@ fn exec_team_op(conn: &Connection, team_id: &str, actor: &Actor, now: &str, op: 
             let task = resolve_task(conn, team_id, &task_id)?;
             Ok(OpOutcome::simple(team_id, Some(task.task_id.clone()), ReceiptData::Task(Box::new(task))))
         }
-        Op::TaskAssign { task_id, to_seat, reviewer, spec } => exec_task_assign(conn, team_id, actor, now, &task_id, &to_seat, reviewer.as_deref(), spec.as_deref()),
-        Op::TaskClaim { task_id } => exec_task_claim(conn, team_id, actor, now, &task_id),
-        Op::TaskUpdate { task_id, status } => exec_task_update(conn, team_id, actor, now, &task_id, status),
+        Op::TaskAssign { task_id, to_seat, reviewer, spec, override_wip } => exec_task_assign(conn, team_id, actor, now, &task_id, &to_seat, reviewer.as_deref(), spec.as_deref(), override_wip),
+        Op::TaskClaim { task_id, override_wip } => exec_task_claim(conn, team_id, actor, now, &task_id, override_wip),
+        Op::TaskUpdate { task_id, status, priority } => exec_task_update(conn, team_id, actor, now, &task_id, status, priority),
         Op::InboxRead { peek, seat, limit } => exec_inbox_read(conn, team_id, actor, now, peek, seat.as_deref(), limit),
         Op::Send { to, subject, body } => {
             let recipients = resolve_send_recipients(conn, team_id, actor.actor_name(), &to)?;
@@ -431,6 +436,7 @@ fn exec_spawn_prepare(conn: &Connection, team_id: &str, actor: &Actor, now: &str
         team_id: team_id.to_string(),
         ref_id,
         next: Some("orcherd inbox".to_string()),
+        audit_detail: None,
         data: ReceiptData::SpawnPrepared { seat: Box::new(seat_record), task: task_record.map(Box::new), dispatch: dispatch_record.map(Box::new), warm_reuse, model_check: None },
     })
 }
@@ -471,112 +477,6 @@ fn exec_approve(conn: &Connection, team_id: &str, actor: &Actor, now: &str, gate
     conn.execute("UPDATE gates SET status = 'resolved', resolution = ?1, resolved_by = 'human', resolved_at = ?2 WHERE gate_id = ?3", params![res_text, now, gate.gate_id])?;
     let updated = resolve_gate(conn, team_id, &gate.gate_id)?;
     Ok(OpOutcome::simple(team_id, Some(updated.gate_id.clone()), ReceiptData::Gate(Box::new(updated))))
-}
-
-fn exec_task_create(conn: &Connection, team_id: &str, actor: &Actor, now: &str, op: Op) -> Result<OpOutcome> {
-    let Op::TaskCreate { title, spec, deps, assign, reviewer, issue_ref, parent_id, placement } = op else {
-        return Err(Error::validation("expected TaskCreate"));
-    };
-    if spec.trim().is_empty() {
-        return Err(Error::validation("task spec must not be empty"));
-    }
-    let clean_assign = assign.as_deref().map(|s| s.trim().trim_start_matches('@')).filter(|s| !s.is_empty());
-    let clean_reviewer = reviewer.as_deref().map(|s| s.trim().trim_start_matches('@')).filter(|s| !s.is_empty());
-
-    if let (Some(a), Some(r)) = (clean_assign, clean_reviewer) {
-        check_reviewer_blindness(conn, team_id, a, r)?;
-    }
-
-    let mut canonical_deps = Vec::with_capacity(deps.len());
-    let mut all_deps_completed = true;
-    for dep_ref in &deps {
-        let dep_task = resolve_task(conn, team_id, dep_ref)?;
-        if dep_task.status != TaskStatus::Completed {
-            all_deps_completed = false;
-        }
-        canonical_deps.push(dep_task.task_id);
-    }
-
-    let initial_status = if !canonical_deps.is_empty() && !all_deps_completed {
-        TaskStatus::Pending
-    } else if clean_assign.is_some() {
-        TaskStatus::Assigned
-    } else {
-        TaskStatus::Ready
-    };
-
-    let task_id = new_id("task");
-    let final_title = title.as_deref().map(str::trim).filter(|t| !t.is_empty()).map_or_else(|| derive_title(&spec), str::to_string);
-    let deps_json = serde_json::to_string(&canonical_deps)?;
-
-    conn.execute(
-        "INSERT INTO tasks (task_id, team_id, parent_id, title, spec, placement, status, deps, assignee_seat, reviewer_seat, review_round, issue_ref, created_by, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, ?11, ?12, ?13, ?13)",
-        params![task_id, team_id, parent_id, final_title, spec, placement, initial_status.as_str(), deps_json, clean_assign, clean_reviewer, issue_ref, actor.actor_name(), now],
-    )?;
-
-    if let Some(assignee) = clean_assign
-        && initial_status != TaskStatus::Pending
-    {
-        write_inbox(conn, team_id, assignee, actor.actor_name(), InboxKind::Assigned, &task_id, &final_title, &spec, now)?;
-    }
-
-    let created = resolve_task(conn, team_id, &task_id)?;
-    Ok(OpOutcome::simple(team_id, Some(created.task_id.clone()), ReceiptData::Task(Box::new(created))))
-}
-
-#[allow(clippy::too_many_arguments)]
-fn exec_task_assign(conn: &Connection, team_id: &str, actor: &Actor, now: &str, task_ref: &str, to_seat: &str, reviewer: Option<&str>, spec: Option<&str>) -> Result<OpOutcome> {
-    let task = resolve_task(conn, team_id, task_ref)?;
-    refuse_if_finished(&task, "task assign")?;
-    let clean_to = to_seat.trim().trim_start_matches('@');
-    if clean_to.is_empty() {
-        return Err(Error::validation("assignee seat must not be empty"));
-    }
-    let effective_reviewer = reviewer.map(|r| r.trim().trim_start_matches('@').to_string()).or_else(|| task.reviewer_seat.clone());
-    if let Some(rev) = effective_reviewer.as_deref() {
-        check_reviewer_blindness(conn, team_id, clean_to, rev)?;
-    }
-    let new_spec = spec.unwrap_or(&task.spec);
-    let new_status = match task.status {
-        TaskStatus::Ready => TaskStatus::Assigned,
-        other => other,
-    };
-    conn.execute(
-        "UPDATE tasks SET assignee_seat = ?1, reviewer_seat = ?2, spec = ?3, status = ?4, updated_at = ?5 WHERE task_id = ?6",
-        params![clean_to, effective_reviewer, new_spec, new_status.as_str(), now, task.task_id],
-    )?;
-    // Pending tasks wait on unfinished deps; `unblock_ready_dag_tasks` will notify
-    // the assignee once prerequisites complete (matching `exec_task_create`).
-    if new_status != TaskStatus::Pending {
-        write_inbox(conn, team_id, clean_to, actor.actor_name(), InboxKind::Assigned, &task.task_id, &task.title, new_spec, now)?;
-    }
-    let updated = resolve_task(conn, team_id, &task.task_id)?;
-    Ok(OpOutcome::simple(team_id, Some(updated.task_id.clone()), ReceiptData::Task(Box::new(updated))))
-}
-
-fn exec_task_claim(conn: &Connection, team_id: &str, actor: &Actor, now: &str, task_ref: &str) -> Result<OpOutcome> {
-    let Actor::Seat { seat_name, .. } = actor else {
-        return Err(Error::validation("only an agent seat may claim a task"));
-    };
-    let clean_seat = seat_name.trim().trim_start_matches('@');
-    let task = resolve_task(conn, team_id, task_ref)?;
-    if let Some(rev) = task.reviewer_seat.as_deref() {
-        check_reviewer_blindness(conn, team_id, clean_seat, rev)?;
-    }
-    let can_claim = task.status == TaskStatus::Ready
-        || (task.status == TaskStatus::Assigned && task.assignee_seat.as_deref() == Some(clean_seat));
-    if !can_claim {
-        return Err(Error::validation(format!("task '{}' is not claimable (status: {})", task.task_id, task.status)));
-    }
-    let changed = conn.execute(
-        "UPDATE tasks SET status = 'in_progress', assignee_seat = ?1, updated_at = ?2 WHERE task_id = ?3 AND status IN ('ready', 'assigned')",
-        params![clean_seat, now, task.task_id],
-    )?;
-    if changed == 0 {
-        return Err(Error::validation(format!("task '{}' was already claimed", task.task_id)));
-    }
-    let updated = resolve_task(conn, team_id, &task.task_id)?;
-    Ok(OpOutcome::simple(team_id, Some(updated.task_id.clone()), ReceiptData::Task(Box::new(updated))))
 }
 
 fn exec_inbox_read(conn: &Connection, team_id: &str, actor: &Actor, now: &str, peek: bool, seat: Option<&str>, limit: Option<usize>) -> Result<OpOutcome> {
@@ -626,6 +526,7 @@ fn exec_ask(conn: &Connection, team_id: &str, actor: &Actor, now: &str, task_ref
         team_id: team_id.to_string(),
         ref_id: Some(gate.gate_id.clone()),
         next: Some("End your turn and wait for reply doorbell.".to_string()),
+        audit_detail: None,
         data: ReceiptData::Gate(Box::new(gate)),
     })
 }
@@ -720,6 +621,7 @@ fn exec_done(
         team_id: team_id.to_string(),
         ref_id: Some(updated_task.task_id.clone()),
         next: Some("End your turn.".to_string()),
+        audit_detail: None,
         data: ReceiptData::DoneResult { task: Box::new(updated_task), dispatch: settled_dispatch.map(Box::new), unblocked_task_ids },
     })
 }

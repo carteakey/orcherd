@@ -14,6 +14,8 @@ mod tests_lifecycle;
 #[cfg(test)]
 mod tests_supervise;
 #[cfg(test)]
+mod tests_tasks;
+#[cfg(test)]
 mod tests_team;
 
 pub use apply::{apply, apply_with_replay};
@@ -22,8 +24,9 @@ pub use schema::{SCHEMA_VERSION, init_schema, read_user_version};
 pub use store::{Store, format_doorbell};
 pub use templates::{SeatTemplate, template_seats};
 pub use types::{
-    Actor, Address, AuditRow, Confidence, Dispatch, DispatchState, DoneOutcome, Doorbell,
-    DoorbellOutcome, Finding, Gate, GateKind, GateStatus, InboxItem, InboxKind, ModelCheck,
-    ModelCheckStatus, Op, Post, PostKind, Receipt, ReceiptData, RequestEnvelope, Seat, SeatRole,
-    Task, TaskStatus, Team, TeamProjection, TemplateKind, VerdictKind,
+    Actor, Address, AuditRow, Confidence, DEFAULT_SEAT_WIP_LIMIT, Dispatch, DispatchState,
+    DoneOutcome, Doorbell, DoorbellOutcome, Finding, Gate, GateKind, GateStatus, InboxItem,
+    InboxKind, ModelCheck, ModelCheckStatus, Op, Post, PostKind, Receipt, ReceiptData,
+    RequestEnvelope, Seat, SeatRole, Task, TaskPriority, TaskStatus, Team, TeamProjection,
+    TemplateKind, VerdictKind,
 };

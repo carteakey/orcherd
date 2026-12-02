@@ -23,11 +23,14 @@ Do **not** read large source trees, multi-hundred-line build logs, or long termi
 Break multi-step work into a DAG in the task board so dependent steps unblock automatically as upstream tasks complete:
 
 ```text
-ORCHERD task create --title "1.1 Scaffold types" --spec-file specs/1.1.md --json
-ORCHERD task create --title "1.2 Move wire Op/Reply" --spec-file specs/1.2.md --deps T-01 --reviewer vicesuper --json
-ORCHERD task create --title "1.3 Move SQLite store" --spec-file specs/1.3.md --deps T-01 --reviewer vicesuper --json
+ORCHERD task create --title "1.1 Scaffold types" --priority P0 --spec-file specs/1.1.md --json
+ORCHERD task create --title "1.2 Move wire Op/Reply" --priority P1 --spec-file specs/1.2.md --deps T-01 --reviewer vicesuper --json
+ORCHERD task create --title "1.3 Move SQLite store" --priority P2 --spec-file specs/1.3.md --deps T-01 --reviewer vicesuper --json
+ORCHERD task update <task_id> --priority P0 --json
 ORCHERD task list --ready --json
 ```
+
+Tasks carry priorities `P0`–`P3` (default `P2`). `task list` and `status` sort by priority then age, and `status` names `next_ready_task`. Each seat has a default WIP limit of 1 active task (`assigned`/`in_progress`/`blocked`): `task claim` and `task assign` refuse a second active task unless the supervisor passes `--override` (which is recorded in the audit log).
 
 On every supervisor wake:
 1. Run `ORCHERD inbox` to process completions, verdicts, questions, and escalations.

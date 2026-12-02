@@ -247,6 +247,7 @@ fn option_takes_value(flag: &str, preceding: &[String]) -> bool {
             | "--parent"
             | "--path"
             | "--placement"
+            | "--priority"
             | "--question"
             | "--reason"
             | "--reason-file"

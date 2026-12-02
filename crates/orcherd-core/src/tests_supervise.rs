@@ -7,7 +7,7 @@ use tempfile::tempdir;
 
 use crate::{
     Actor, Address, DispatchState, DoneOutcome, DoorbellOutcome, Error, InboxKind, Op, ReceiptData,
-    RequestEnvelope, Store, Task, TaskStatus, TemplateKind, VerdictKind,
+    RequestEnvelope, Store, Task, TaskPriority, TaskStatus, TemplateKind, VerdictKind,
 };
 
 fn human() -> Actor {
@@ -45,6 +45,7 @@ fn task_in_review(store: &mut Store) -> Task {
             RequestEnvelope::new(Op::TaskCreate {
                 title: Some("Cut A".to_string()),
                 spec: "Build cut A".to_string(),
+                priority: TaskPriority::default(),
                 deps: vec![],
                 assign: Some("zcode1".to_string()),
                 reviewer: Some("vicesuper".to_string()),
@@ -488,7 +489,8 @@ fn done_verdict_and_ask_refuse_finished_tasks_without_mutating_state() {
                 &seat("super"),
                 RequestEnvelope::new(Op::TaskUpdate {
                     task_id: t.task_id.clone(),
-                    status: terminal,
+                    status: Some(terminal),
+                    priority: None,
                 }),
             )
             .unwrap();
@@ -527,6 +529,7 @@ fn replayed_done_and_verdict_with_same_request_id_return_original_receipt() {
             RequestEnvelope::new(Op::TaskCreate {
                 title: Some("Solo task".to_string()),
                 spec: "finish it".to_string(),
+                priority: TaskPriority::default(),
                 deps: vec![],
                 assign: Some("zcode1".to_string()),
                 reviewer: None,
@@ -602,6 +605,7 @@ fn done_enforces_reviewer_blindness_and_records_assignee_on_unassigned_task() {
             RequestEnvelope::new(Op::TaskCreate {
                 title: Some("Unassigned reviewed task".to_string()),
                 spec: "build it".to_string(),
+                priority: TaskPriority::default(),
                 deps: vec![],
                 assign: None,
                 reviewer: Some("vicesuper".to_string()),
@@ -689,7 +693,8 @@ fn task_update_requires_supervisor_and_respects_freeze() {
             &seat("zcode1"),
             RequestEnvelope::new(Op::TaskUpdate {
                 task_id: task.task_id.clone(),
-                status: TaskStatus::Completed,
+                status: Some(TaskStatus::Completed),
+                priority: None,
             }),
         )
         .unwrap_err();
@@ -714,7 +719,8 @@ fn task_update_requires_supervisor_and_respects_freeze() {
                 &seat("super"),
                 RequestEnvelope::new(Op::TaskUpdate {
                     task_id: task.task_id.clone(),
-                    status: blocked_status,
+                    status: Some(blocked_status),
+                    priority: None,
                 }),
             )
             .unwrap_err();
@@ -727,7 +733,8 @@ fn task_update_requires_supervisor_and_respects_freeze() {
             &seat("super"),
             RequestEnvelope::new(Op::TaskUpdate {
                 task_id: to_cancel.task_id,
-                status: TaskStatus::Cancelled,
+                status: Some(TaskStatus::Cancelled),
+                priority: None,
             }),
         )
         .unwrap();
@@ -739,7 +746,8 @@ fn task_update_requires_supervisor_and_respects_freeze() {
             &seat("super"),
             RequestEnvelope::new(Op::TaskUpdate {
                 task_id: task.task_id,
-                status: TaskStatus::Completed,
+                status: Some(TaskStatus::Completed),
+                priority: None,
             }),
         )
         .unwrap()
@@ -759,6 +767,7 @@ fn task_assign_skips_inbox_while_pending_and_assign_spawn_refuse_finished_tasks(
             RequestEnvelope::new(Op::TaskCreate {
                 title: Some("Prereq".to_string()),
                 spec: "first".to_string(),
+                priority: TaskPriority::default(),
                 deps: vec![],
                 assign: None,
                 reviewer: None,
@@ -778,6 +787,7 @@ fn task_assign_skips_inbox_while_pending_and_assign_spawn_refuse_finished_tasks(
             RequestEnvelope::new(Op::TaskCreate {
                 title: Some("Dependent".to_string()),
                 spec: "second".to_string(),
+                priority: TaskPriority::default(),
                 deps: vec![dep.task_id.clone()],
                 assign: None,
                 reviewer: None,
@@ -802,6 +812,7 @@ fn task_assign_skips_inbox_while_pending_and_assign_spawn_refuse_finished_tasks(
                 to_seat: "zcode2".to_string(),
                 reviewer: None,
                 spec: None,
+                override_wip: false,
             }),
         )
         .unwrap()
@@ -822,7 +833,8 @@ fn task_assign_skips_inbox_while_pending_and_assign_spawn_refuse_finished_tasks(
             &seat("super"),
             RequestEnvelope::new(Op::TaskUpdate {
                 task_id: dep.task_id.clone(),
-                status: TaskStatus::Completed,
+                status: Some(TaskStatus::Completed),
+                priority: None,
             }),
         )
         .unwrap();
@@ -844,7 +856,8 @@ fn task_assign_skips_inbox_while_pending_and_assign_spawn_refuse_finished_tasks(
                 &seat("super"),
                 RequestEnvelope::new(Op::TaskUpdate {
                     task_id: t.task_id.clone(),
-                    status: terminal,
+                    status: Some(terminal),
+                    priority: None,
                 }),
             )
             .unwrap();
@@ -857,6 +870,7 @@ fn task_assign_skips_inbox_while_pending_and_assign_spawn_refuse_finished_tasks(
                     to_seat: "zcode2".to_string(),
                     reviewer: None,
                     spec: None,
+                    override_wip: false,
                 }),
             )
             .unwrap_err();

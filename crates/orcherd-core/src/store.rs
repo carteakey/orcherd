@@ -15,7 +15,8 @@ use crate::schema;
 use crate::types::{
     Actor, Address, AuditRow, Confidence, Dispatch, DispatchState, Doorbell, DoorbellOutcome,
     Finding, Gate, GateKind, GateStatus, InboxItem, InboxKind, Post, PostKind, Receipt,
-    RequestEnvelope, Seat, SeatRole, Task, TaskStatus, Team, TeamProjection, TemplateKind,
+    RequestEnvelope, Seat, SeatRole, Task, TaskPriority, TaskStatus, Team, TeamProjection,
+    TemplateKind,
 };
 
 /// Persistent SQLite WAL store for `orcherd`.
@@ -199,6 +200,7 @@ pub(crate) fn map_seat(row: &Row<'_>) -> rusqlite::Result<Seat> {
 
 pub(crate) fn map_task(row: &Row<'_>) -> rusqlite::Result<Task> {
     let status_str: String = row.get("status")?;
+    let priority_str: String = row.get("priority")?;
     let deps_json: String = row.get("deps")?;
     Ok(Task {
         task_id: row.get("task_id")?,
@@ -207,6 +209,7 @@ pub(crate) fn map_task(row: &Row<'_>) -> rusqlite::Result<Task> {
         title: row.get("title")?,
         spec: row.get("spec")?,
         placement: row.get("placement")?,
+        priority: TaskPriority::from_str(&priority_str).unwrap_or_default(),
         status: TaskStatus::from_str(&status_str).unwrap_or_default(),
         deps: serde_json::from_str(&deps_json).unwrap_or_default(),
         assignee_seat: row.get("assignee_seat")?,
@@ -454,14 +457,36 @@ pub(crate) fn find_active_task_for_seat(conn: &Connection, team_id: &str, seat_n
         .optional()?)
 }
 
+pub(crate) fn list_active_tasks_for_seat(
+    conn: &Connection,
+    team_id: &str,
+    seat_name: &str,
+    exclude_task_id: Option<&str>,
+) -> Result<Vec<Task>> {
+    let mut stmt = conn.prepare(
+        "SELECT * FROM tasks WHERE team_id = ?1 AND assignee_seat = ?2 \
+         AND status IN ('in_progress', 'assigned', 'blocked') \
+         AND (?3 IS NULL OR task_id != ?3) \
+         ORDER BY priority ASC, created_at ASC, rowid ASC",
+    )?;
+    let rows = stmt
+        .query_map(params![team_id, seat_name, exclude_task_id], map_task)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
 pub(crate) fn list_tasks(conn: &Connection, team_id: &str, status: Option<TaskStatus>, ready_only: bool) -> Result<Vec<Task>> {
     let effective = if ready_only { Some(TaskStatus::Ready) } else { status };
     if let Some(st) = effective {
-        let mut stmt = conn.prepare("SELECT * FROM tasks WHERE team_id = ?1 AND status = ?2 ORDER BY rowid ASC")?;
+        let mut stmt = conn.prepare(
+            "SELECT * FROM tasks WHERE team_id = ?1 AND status = ?2 ORDER BY priority ASC, created_at ASC, rowid ASC",
+        )?;
         let rows = stmt.query_map(params![team_id, st.as_str()], map_task)?.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows)
     } else {
-        let mut stmt = conn.prepare("SELECT * FROM tasks WHERE team_id = ?1 ORDER BY rowid ASC")?;
+        let mut stmt = conn.prepare(
+            "SELECT * FROM tasks WHERE team_id = ?1 ORDER BY priority ASC, created_at ASC, rowid ASC",
+        )?;
         let rows = stmt.query_map(params![team_id], map_task)?.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows)
     }
@@ -631,10 +656,16 @@ pub(crate) fn build_team_projection(conn: &Connection, team_id: &str) -> Result<
         unread_counts.insert(seat.name.clone(), usize::try_from(count).unwrap_or(0));
     }
 
+    let next_ready_task = tasks
+        .iter()
+        .find(|t| t.status == TaskStatus::Ready)
+        .map(|t| t.task_id.clone());
+
     Ok(TeamProjection {
         team,
         seats,
         tasks,
+        next_ready_task,
         active_dispatches,
         pending_gates,
         unread_counts,

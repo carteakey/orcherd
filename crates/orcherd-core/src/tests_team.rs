@@ -132,6 +132,7 @@ fn task_create(title: &str) -> Op {
     Op::TaskCreate {
         title: Some(title.to_string()),
         spec: format!("Spec for {title}"),
+        priority: crate::TaskPriority::default(),
         deps: vec![],
         assign: None,
         reviewer: None,

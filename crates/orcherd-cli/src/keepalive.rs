@@ -613,6 +613,7 @@ keepalive_minutes = 0
                 RequestEnvelope::new(Op::TaskCreate {
                     title: Some("Render".to_owned()),
                     spec: "Spec".to_owned(),
+                    priority: orcherd_core::TaskPriority::default(),
                     deps: vec![],
                     assign: Some("w1".to_owned()),
                     reviewer: None,
@@ -632,7 +633,8 @@ keepalive_minutes = 0
                 &human,
                 RequestEnvelope::new(Op::TaskUpdate {
                     task_id: task.task_id,
-                    status: TaskStatus::InProgress,
+                    status: Some(TaskStatus::InProgress),
+                    priority: None,
                 })
                 .with_team(&team_id),
             )

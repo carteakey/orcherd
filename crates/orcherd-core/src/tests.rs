@@ -64,6 +64,7 @@ fn task_create_op(title: &str, deps: Vec<String>, assign: Option<&str>, reviewer
     Op::TaskCreate {
         title: Some(title.to_string()),
         spec: format!("Spec for {title}"),
+        priority: crate::TaskPriority::default(),
         deps,
         assign: assign.map(str::to_string),
         reviewer: reviewer.map(str::to_string),
@@ -206,13 +207,14 @@ fn reviewer_blindness_invariant_enforced_across_ops() {
                 to_seat: "vicesuper".to_string(),
                 reviewer: None,
                 spec: None,
+                override_wip: false,
             }),
         )
         .expect_err("assign to reviewer must fail");
     assert!(matches!(err2, Error::ReviewerBlindness { ref seat } if seat == "vicesuper"));
 
     let err3 = store
-        .apply(&seat_actor("vicesuper"), RequestEnvelope::new(Op::TaskClaim { task_id: task.task_id.clone() }))
+        .apply(&seat_actor("vicesuper"), RequestEnvelope::new(Op::TaskClaim { task_id: task.task_id.clone(), override_wip: false }))
         .expect_err("claim by reviewer must fail");
     assert!(matches!(err3, Error::ReviewerBlindness { ref seat } if seat == "vicesuper"));
 
@@ -224,6 +226,7 @@ fn reviewer_blindness_invariant_enforced_across_ops() {
                 to_seat: "zcode1".to_string(),
                 reviewer: Some("vicesuper".to_string()),
                 spec: None,
+                override_wip: false,
             }),
         )
         .expect("assign to zcode1");

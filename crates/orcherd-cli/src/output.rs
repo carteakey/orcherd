@@ -58,10 +58,19 @@ pub fn format_receipt(receipt: &Receipt, json: bool) -> String {
                 proj.active_dispatches.len(),
                 proj.pending_gates.len()
             ));
+            if let Some(next_id) = proj.next_ready_task.as_deref()
+                && let Some(next_task) = proj.tasks.iter().find(|t| t.task_id == next_id)
+            {
+                out.push_str(&format!(
+                    "Next ready: {} [{}] {}\n",
+                    next_task.task_id, next_task.priority, next_task.title
+                ));
+            }
             for task in &proj.tasks {
                 out.push_str(&format!(
-                    "  - {} [{}] {} (assignee: {}, reviewer: {})\n",
+                    "  - {} [{}] [{}] {} (assignee: {}, reviewer: {})\n",
                     task.task_id,
+                    task.priority,
                     task.status,
                     task.title,
                     task.assignee_seat.as_deref().unwrap_or("-"),
@@ -139,8 +148,9 @@ pub fn format_receipt(receipt: &Receipt, json: bool) -> String {
         }
         ReceiptData::Task(t) => {
             out.push_str(&format!(
-                "Task {} [{}] {}\nAssignee: {} | Reviewer: {} | Deps: {:?}\n",
+                "Task {} [{}] [{}] {}\nAssignee: {} | Reviewer: {} | Deps: {:?}\n",
                 t.task_id,
+                t.priority,
                 t.status,
                 t.title,
                 t.assignee_seat.as_deref().unwrap_or("-"),
@@ -152,8 +162,9 @@ pub fn format_receipt(receipt: &Receipt, json: bool) -> String {
             out.push_str(&format!("Tasks ({}):\n", tasks.len()));
             for t in tasks {
                 out.push_str(&format!(
-                    "  - {} [{}] {} (assignee: {}, reviewer: {})\n",
+                    "  - {} [{}] [{}] {} (assignee: {}, reviewer: {})\n",
                     t.task_id,
+                    t.priority,
                     t.status,
                     t.title,
                     t.assignee_seat.as_deref().unwrap_or("-"),
@@ -312,12 +323,12 @@ Usage:
 orcherd task — Manage the Task Board and DAG dependencies
 
 Usage:
-  orcherd task create --spec-file <path> [--title <text>] [--deps <id,id>] [--assign <seat>] [--reviewer <seat>] [--issue <ref>] [--json]
+  orcherd task create --spec-file <path> [--title <text>] [--priority <P0|P1|P2|P3>] [--deps <id,id>] [--assign <seat>] [--reviewer <seat>] [--issue <ref>] [--json]
   orcherd task list [--status <pending|ready|assigned|in_progress|blocked|review|completed|failed|all>] [--ready] [--json]
   orcherd task show <task_id> [--json]
-  orcherd task assign <task_id> --to <seat> [--reviewer <seat>] [--spec-file <path>] [--json]
-  orcherd task claim <task_id> [--json]
-  orcherd task update <task_id> --status <status> [--json]
+  orcherd task assign <task_id> --to <seat> [--reviewer <seat>] [--spec-file <path>] [--override] [--json]
+  orcherd task claim <task_id> [--override] [--json]
+  orcherd task update <task_id> [--status <status>] [--priority <P0|P1|P2|P3>] [--json]
   orcherd task reopen <task_id> --spec-file <path> [--json]   (another round for the same assignee; keeps the review round)
 ",
         "inbox" | "check" => "\
