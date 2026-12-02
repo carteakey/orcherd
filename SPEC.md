@@ -93,6 +93,9 @@ bootstrap_copies = []
 # Only pings when the team has active dispatches, in-progress/review tasks, or pending gates,
 # never when idle, frozen, stopped, or mid-turn.
 supervisor_keepalive_minutes = 12
+# Optional daemon retention windows applied in bounded passes (`24h`, `7d`, etc.):
+archive_tasks_after = "24h"
+archive_bulletin_after = "72h"
 
 # Optional per-seat keepalive override (`0` disables for that seat):
 [seats.director]
@@ -154,7 +157,7 @@ To avoid both Herding v1's brittle pane bindings and Orca's hourly OAuth sign-ou
 
 ## 4. SQLite Schema (`store.sqlite3`)
 
-Opened with `PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;`. Versioned via `PRAGMA user_version` (currently 4; v2 adds `teams.paused_reason`, the reason `orcherd freeze` records and every refused caller sees; v3 adds `mutation_receipts.team_id` so `--request-id` scopes per team; v4 adds `tasks.priority` (`P0`–`P3`, default `P2`) for priority-then-age ordering). Migrations are additive and run on open. Any binary seeing `user_version > SCHEMA_VERSION` returns `Error::SchemaTooNew { found, supported }` without writing.
+Opened with `PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;`. Versioned via `PRAGMA user_version` (currently 5; v2 adds `teams.paused_reason`, the reason `orcherd freeze` records and every refused caller sees; v3 adds `mutation_receipts.team_id` so `--request-id` scopes per team; v4 adds `tasks.priority` (`P0`–`P3`, default `P2`) for priority-then-age ordering; v5 adds `tasks.archived_at`, `bulletin.archived_at`, and `seats.bulletin_read_seq` for live default reads and non-destructive archiving). Migrations are additive and run on open. Any binary seeing `user_version > SCHEMA_VERSION` returns `Error::SchemaTooNew { found, supported }` without writing.
 
 ```sql
 CREATE TABLE teams (

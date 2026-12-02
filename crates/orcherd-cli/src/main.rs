@@ -27,6 +27,7 @@ pub mod model_check;
 pub mod output;
 pub mod preflight;
 pub mod remote;
+pub mod retention;
 pub mod self_update;
 pub mod skills;
 pub mod spawn;

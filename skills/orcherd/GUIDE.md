@@ -29,7 +29,7 @@ ORCHERD spawn --seat <seat_name> --agent <agent> --worktree <current|new-child> 
   ORCHERD send --to <seat_name|dispatch:id> --subject "<topic>" --body-file <msg.md>
   ```
   A working seat receives the doorbell as soon as its current turn ends (`idle`, or `done` for harnesses like agy); a settled seat receives it as a follow-up turn. Don't ring seats yourself with `hc send`.
-- **Shared Bulletin**: Use `ORCHERD bulletin post --to @<seat> --body-file <post.md>` for team-wide context, branch handoffs, and `AUTHORIZED: push` notices that the whole crew should see.
+- **Shared Bulletin**: Use `ORCHERD bulletin post --to @<seat> --body-file <post.md>` for team-wide context, branch handoffs, and `AUTHORIZED: push` notices that the whole crew should see. Default reads stay lean: `ORCHERD task list` returns open work only (`--all`, `--status completed`, or `--archived` for the rest), and `ORCHERD bulletin list` shows posts after your seat's last-read cursor (`--all`, `--archived`, `--peek`). Supervisors archive finished tasks and old posts non-destructively with `ORCHERD task archive [--done-before 24h]` and `ORCHERD bulletin archive [--before 24h]`.
 
 - **Another round on finished work** (an owner note after a PASS): run `ORCHERD task reopen <task_id> --spec-file <followup.md>` instead of creating a new task. The same assignee and reviewer get it, and the task keeps its review round, so the third FIX still escalates.
 - **Standing briefs** (a reviewer's rubric, a builder's house rules): `ORCHERD seat brief <seat> --brief-file <brief.md>`. The seat gets it now and again whenever it starts in a fresh terminal, so don't resend it as a message each round.

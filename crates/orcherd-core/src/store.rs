@@ -223,6 +223,7 @@ pub(crate) fn map_task(row: &Row<'_>) -> rusqlite::Result<Task> {
         created_at: row.get("created_at")?,
         updated_at: row.get("updated_at")?,
         completed_at: row.get("completed_at")?,
+        archived_at: row.get("archived_at")?,
     })
 }
 
@@ -283,6 +284,7 @@ pub(crate) fn map_post(row: &Row<'_>) -> rusqlite::Result<Post> {
         body: row.get("body")?,
         mentions: serde_json::from_str(&mentions_json).unwrap_or_default(),
         created_at: row.get("created_at")?,
+        archived_at: row.get("archived_at")?,
     })
 }
 
@@ -440,7 +442,7 @@ pub(crate) fn resolve_task(conn: &Connection, team_id: &str, id_or_prefix: &str)
     {
         return Ok(exact);
     }
-    let matches = list_tasks(conn, team_id, None, false)?
+    let matches = list_tasks_filtered(conn, team_id, None, false, true, true)?
         .into_iter()
         .filter(|t| t.task_id.starts_with(q))
         .collect();
@@ -476,20 +478,37 @@ pub(crate) fn list_active_tasks_for_seat(
 }
 
 pub(crate) fn list_tasks(conn: &Connection, team_id: &str, status: Option<TaskStatus>, ready_only: bool) -> Result<Vec<Task>> {
+    list_tasks_filtered(conn, team_id, status, ready_only, false, false)
+}
+
+pub(crate) fn list_tasks_filtered(
+    conn: &Connection,
+    team_id: &str,
+    status: Option<TaskStatus>,
+    ready_only: bool,
+    include_all: bool,
+    include_archived: bool,
+) -> Result<Vec<Task>> {
     let effective = if ready_only { Some(TaskStatus::Ready) } else { status };
     if let Some(st) = effective {
-        let mut stmt = conn.prepare(
-            "SELECT * FROM tasks WHERE team_id = ?1 AND status = ?2 ORDER BY priority ASC, created_at ASC, rowid ASC",
-        )?;
+        let sql = if include_archived {
+            "SELECT * FROM tasks WHERE team_id = ?1 AND status = ?2 ORDER BY priority ASC, created_at ASC, rowid ASC"
+        } else {
+            "SELECT * FROM tasks WHERE team_id = ?1 AND status = ?2 AND archived_at IS NULL ORDER BY priority ASC, created_at ASC, rowid ASC"
+        };
+        let mut stmt = conn.prepare(sql)?;
         let rows = stmt.query_map(params![team_id, st.as_str()], map_task)?.collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(rows)
-    } else {
-        let mut stmt = conn.prepare(
-            "SELECT * FROM tasks WHERE team_id = ?1 ORDER BY priority ASC, created_at ASC, rowid ASC",
-        )?;
-        let rows = stmt.query_map(params![team_id], map_task)?.collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(rows)
+        return Ok(rows);
     }
+    let sql = match (include_all, include_archived) {
+        (true, true) => "SELECT * FROM tasks WHERE team_id = ?1 ORDER BY priority ASC, created_at ASC, rowid ASC",
+        (true, false) => "SELECT * FROM tasks WHERE team_id = ?1 AND archived_at IS NULL ORDER BY priority ASC, created_at ASC, rowid ASC",
+        (false, true) => "SELECT * FROM tasks WHERE team_id = ?1 AND archived_at IS NOT NULL ORDER BY priority ASC, created_at ASC, rowid ASC",
+        (false, false) => "SELECT * FROM tasks WHERE team_id = ?1 AND status NOT IN ('completed', 'failed', 'cancelled') AND archived_at IS NULL ORDER BY priority ASC, created_at ASC, rowid ASC",
+    };
+    let mut stmt = conn.prepare(sql)?;
+    let rows = stmt.query_map(params![team_id], map_task)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
 }
 
 pub(crate) fn resolve_dispatch(conn: &Connection, team_id: &str, id_or_prefix: &str) -> Result<Dispatch> {
@@ -571,9 +590,21 @@ pub(crate) fn list_gates(conn: &Connection, team_id: &str, status: Option<GateSt
     }
 }
 
-pub(crate) fn list_posts(conn: &Connection, team_id: &str, after_seq: Option<i64>, limit: Option<usize>) -> Result<Vec<Post>> {
+pub(crate) fn list_posts_filtered(
+    conn: &Connection,
+    team_id: &str,
+    after_seq: Option<i64>,
+    limit: Option<usize>,
+    include_all: bool,
+    include_archived: bool,
+) -> Result<Vec<Post>> {
     let after = after_seq.unwrap_or(0);
-    let mut stmt = conn.prepare("SELECT * FROM bulletin WHERE team_id = ?1 AND seq > ?2 ORDER BY seq ASC")?;
+    let sql = match (include_all, include_archived) {
+        (true, true) => "SELECT * FROM bulletin WHERE team_id = ?1 AND seq > ?2 ORDER BY seq ASC",
+        (false, true) => "SELECT * FROM bulletin WHERE team_id = ?1 AND seq > ?2 AND archived_at IS NOT NULL ORDER BY seq ASC",
+        (_, false) => "SELECT * FROM bulletin WHERE team_id = ?1 AND seq > ?2 AND archived_at IS NULL ORDER BY seq ASC",
+    };
+    let mut stmt = conn.prepare(sql)?;
     let mut rows: Vec<Post> = stmt.query_map(params![team_id, after], map_post)?.collect::<rusqlite::Result<Vec<_>>>()?;
     if let Some(lim) = limit {
         rows.truncate(lim);
@@ -641,7 +672,7 @@ pub(crate) fn list_audit(conn: &Connection, team_id: &str, limit: Option<usize>)
 pub(crate) fn build_team_projection(conn: &Connection, team_id: &str) -> Result<TeamProjection> {
     let team = resolve_team(conn, Some(team_id))?;
     let seats = list_seats(conn, &team.team_id, true)?;
-    let tasks = list_tasks(conn, &team.team_id, None, false)?;
+    let tasks = list_tasks_filtered(conn, &team.team_id, None, false, true, false)?;
     let active_dispatches = list_active_dispatches(conn, &team.team_id)?;
     let pending_gates = list_gates(conn, &team.team_id, Some(GateStatus::Pending))?;
     let doorbells = list_doorbells(conn, &team.team_id)?;

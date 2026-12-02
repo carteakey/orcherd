@@ -74,6 +74,12 @@ pub struct SeatConfigSection {
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct TeamConfigSection {
+    /// Optional retention window for old bulletin posts (e.g. `"72h"`, `"14d"`), applied by `orcherd daemon` (#2).
+    #[serde(default)]
+    pub archive_bulletin_after: Option<String>,
+    /// Optional retention window for finished tasks (e.g. `"24h"`, `"7d"`), applied by `orcherd daemon` (#2).
+    #[serde(default)]
+    pub archive_tasks_after: Option<String>,
     #[serde(default)]
     pub bootstrap_copies: Vec<String>,
     #[serde(default)]

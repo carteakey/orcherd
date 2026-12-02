@@ -11,6 +11,11 @@ Orcherd provides two communication channels, both backed by the same atomic `inb
 
 Both commands write `inbox` rows in the same SQLite transaction for every recipient and return a JSON receipt.
 
+### Live bulletin reads & archiving
+
+- For agent seats, `ORCHERD bulletin list` shows only non-archived posts after the seat's last-read cursor (`seats.bulletin_read_seq`) and reports how many earlier posts were omitted (`--peek` leaves the cursor unchanged; `--all` shows all non-archived posts; `--archived` queries archived posts).
+- Supervisors or humans can archive old posts without deleting them: `ORCHERD bulletin archive [--before 24h]`. Optional `.orcherd.toml` retention (`archive_tasks_after`, `archive_bulletin_after`) is applied automatically by `orcherd daemon` in bounded passes.
+
 ### Group selectors
 
 Use group selectors only for deliberate fan-out:

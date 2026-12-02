@@ -269,6 +269,8 @@ pub struct Task {
     pub created_at: String,
     pub updated_at: String,
     pub completed_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived_at: Option<String>,
 }
 
 /// Lifecycle state of a task execution attempt (`dispatches.state`).
@@ -413,6 +415,8 @@ pub struct Post {
     pub body: String,
     pub mentions: Vec<String>,
     pub created_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived_at: Option<String>,
 }
 
 /// Confidence level of a recorded finding (`findings.confidence`).

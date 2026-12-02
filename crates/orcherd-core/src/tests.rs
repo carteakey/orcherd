@@ -155,7 +155,15 @@ fn idempotent_mutation_receipts_and_conflict_detection() {
     assert_eq!(receipt_a, receipt_b);
 
     let ReceiptData::Tasks(tasks) = store
-        .apply(&actor, RequestEnvelope::new(Op::TaskList { status: None, ready_only: false }))
+        .apply(
+            &actor,
+            RequestEnvelope::new(Op::TaskList {
+                status: None,
+                ready_only: false,
+                include_all: false,
+                include_archived: false,
+            }),
+        )
         .expect("task list")
         .data
     else {
@@ -838,6 +846,8 @@ fn read_only_ops_leave_no_audit_rows_and_teams_resolve_by_repo_path() {
             RequestEnvelope::new(Op::TaskList {
                 status: None,
                 ready_only: false,
+                include_all: false,
+                include_archived: false,
             }),
         )
         .unwrap();

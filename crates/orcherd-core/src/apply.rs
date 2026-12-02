@@ -7,8 +7,8 @@ use crate::error::{Error, Result};
 use crate::store::{
     self, Store, build_team_projection, check_reviewer_blindness, derive_title,
     find_active_dispatch_for_seat, find_active_task_for_seat, find_supervisor_seat_name,
-    get_doorbell, list_audit, list_findings, list_gates, list_inbox, list_posts, list_seats,
-    list_tasks, map_dispatch, map_inbox_item, max_chain_failures, new_id, now_iso,
+    get_doorbell, list_audit, list_findings, list_gates, list_inbox, list_seats,
+    list_tasks_filtered, map_dispatch, map_inbox_item, max_chain_failures, new_id, now_iso,
     resolve_dispatch, resolve_gate, resolve_seat, resolve_send_recipients, resolve_task,
     resolve_team_for_actor, unblock_ready_dag_tasks, write_audit, write_dedup_escalation_inbox,
     write_gate, write_inbox, write_inbox_with_id,
@@ -20,9 +20,11 @@ use crate::types::{
     TemplateKind, VerdictKind,
 };
 
+mod archive;
 mod receipts;
 mod supervise;
 mod tasks;
+use archive::{exec_bulletin_archive, exec_bulletin_list, exec_task_archive};
 use receipts::{ReceiptKey, ReceiptLookup, lookup_receipt, store_receipt};
 use supervise::{
     clear_seat_address_if_bound, exec_freeze, exec_seat_brief, exec_task_reopen,
@@ -270,7 +272,8 @@ fn exec_team_op(conn: &Connection, team_id: &str, actor: &Actor, now: &str, op: 
             Ok(OpOutcome { team_id: team_id.to_string(), ref_id: Some(gate.gate_id.clone()), next: Some(format!("Human operator must run: orcherd approve {}", gate.gate_id)), audit_detail: None, data: ReceiptData::Gate(Box::new(gate)) })
         }
         op @ Op::TaskCreate { .. } => exec_task_create(conn, team_id, actor, now, op),
-        Op::TaskList { status, ready_only } => Ok(OpOutcome::simple(team_id, None, ReceiptData::Tasks(list_tasks(conn, team_id, status, ready_only)?))),
+        Op::TaskList { status, ready_only, include_all, include_archived } => Ok(OpOutcome::simple(team_id, None, ReceiptData::Tasks(list_tasks_filtered(conn, team_id, status, ready_only, include_all, include_archived)?))),
+        Op::TaskArchive { done_before, limit } => exec_task_archive(conn, team_id, actor, now, done_before.as_deref(), limit),
         Op::TaskShow { task_id } => {
             let task = resolve_task(conn, team_id, &task_id)?;
             Ok(OpOutcome::simple(team_id, Some(task.task_id.clone()), ReceiptData::Task(Box::new(task))))
@@ -298,7 +301,8 @@ fn exec_team_op(conn: &Connection, team_id: &str, actor: &Actor, now: &str, op: 
         Op::Verdict { task_id, verdict, body } => exec_verdict(conn, team_id, actor, now, &task_id, verdict, &body),
         Op::GateList { status } => Ok(OpOutcome::simple(team_id, None, ReceiptData::Gates(list_gates(conn, team_id, status)?))),
         Op::BulletinPost { subject, body, mentions, reply_to, kind } => exec_bulletin_post(conn, team_id, actor, now, subject.as_deref(), &body, &mentions, reply_to.as_deref(), kind.unwrap_or_default()),
-        Op::BulletinList { after_seq, limit } => Ok(OpOutcome::simple(team_id, None, ReceiptData::Posts(list_posts(conn, team_id, after_seq, limit)?))),
+        Op::BulletinList { after_seq, limit, include_all, include_archived, peek } => exec_bulletin_list(conn, team_id, actor, after_seq, limit, include_all, include_archived, peek),
+        Op::BulletinArchive { before, limit } => exec_bulletin_archive(conn, team_id, actor, now, before.as_deref(), limit),
         Op::FindingAdd { title, evidence, task_id, confidence } => {
             let resolved_task_id = if let Some(tref) = task_id.as_deref() { Some(resolve_task(conn, team_id, tref)?.task_id) } else { None };
             let finding_id = new_id("find");

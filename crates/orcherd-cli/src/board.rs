@@ -345,14 +345,20 @@ pub fn handle_task(args: &[String], global: &GlobalFlags) -> Result<i32, String>
         "list" => {
             let mut status = None;
             let mut ready_only = false;
+            let mut include_all = false;
+            let mut include_archived = false;
             let mut i = 0;
             while i < rest.len() {
                 match rest[i].as_str() {
                     "--ready" => ready_only = true,
+                    "--all" => include_all = true,
+                    "--archived" => include_archived = true,
                     "--status" => {
                         i += 1;
                         let raw = req_val(rest, i, "--status")?;
-                        if raw != "all" {
+                        if raw == "all" {
+                            include_all = true;
+                        } else {
                             status = Some(TaskStatus::from_str(raw).map_err(|e| e.to_string())?);
                         }
                     }
@@ -361,7 +367,7 @@ pub fn handle_task(args: &[String], global: &GlobalFlags) -> Result<i32, String>
                 }
                 i += 1;
             }
-            execute_op(Op::TaskList { status, ready_only }, global)
+            execute_op(Op::TaskList { status, ready_only, include_all, include_archived }, global)
         }
         "show" => {
             let task_id = rest
@@ -476,6 +482,10 @@ pub fn handle_task(args: &[String], global: &GlobalFlags) -> Result<i32, String>
         "reopen" => {
             let (task, spec) = target_and_text(rest, "task reopen <task_id>", "--spec")?;
             execute_op(Op::TaskReopen { task, spec }, global)
+        }
+        "archive" => {
+            let done_before = crate::retention::parse_archive_cutoff_args(rest, "--done-before", "task archive")?;
+            execute_op(Op::TaskArchive { done_before, limit: None }, global)
         }
         other => Err(format!("unknown `task` subcommand `{other}`")),
     }
@@ -808,6 +818,9 @@ pub fn handle_bulletin(args: &[String], global: &GlobalFlags) -> Result<i32, Str
         "list" => {
             let mut after_seq = None;
             let mut limit = None;
+            let mut include_all = false;
+            let mut include_archived = false;
+            let mut peek = false;
             let mut i = 0;
             while i < rest.len() {
                 match rest[i].as_str() {
@@ -827,11 +840,21 @@ pub fn handle_bulletin(args: &[String], global: &GlobalFlags) -> Result<i32, Str
                                 .map_err(|e| format!("invalid `--limit`: {e}"))?,
                         );
                     }
+                    "--all" => include_all = true,
+                    "--archived" => include_archived = true,
+                    "--peek" => peek = true,
                     other => return Err(format!("unknown `bulletin list` option `{other}`")),
                 }
                 i += 1;
             }
-            execute_op(Op::BulletinList { after_seq, limit }, global)
+            execute_op(
+                Op::BulletinList { after_seq, limit, include_all, include_archived, peek },
+                global,
+            )
+        }
+        "archive" => {
+            let before = crate::retention::parse_archive_cutoff_args(rest, "--before", "bulletin archive")?;
+            execute_op(Op::BulletinArchive { before, limit: None }, global)
         }
         other => Err(format!("unknown `bulletin` subcommand `{other}`")),
     }

@@ -5,7 +5,7 @@ use rusqlite::Connection;
 use crate::error::{Error, Result};
 
 /// Current supported SQLite schema version (`PRAGMA user_version`).
-pub const SCHEMA_VERSION: u32 = 4;
+pub const SCHEMA_VERSION: u32 = 5;
 
 const SCHEMA_V1_DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS teams (
@@ -248,6 +248,18 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             "tasks",
             "priority",
             "TEXT NOT NULL DEFAULT 'P2' CHECK(priority IN ('P0', 'P1', 'P2', 'P3'))",
+        )?;
+    }
+    if found < 5 {
+        // v5: non-destructive archiving for finished tasks & old bulletin posts, plus
+        // per-seat bulletin read cursor for live default reads (#2).
+        add_column_if_missing(conn, "tasks", "archived_at", "TEXT")?;
+        add_column_if_missing(conn, "bulletin", "archived_at", "TEXT")?;
+        add_column_if_missing(
+            conn,
+            "seats",
+            "bulletin_read_seq",
+            "INTEGER NOT NULL DEFAULT 0",
         )?;
     }
     if found < SCHEMA_VERSION {

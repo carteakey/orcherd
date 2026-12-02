@@ -133,6 +133,9 @@ bootstrap_symlinks = [".env", ".venv", "node_modules", "work"]
 bootstrap_copies = []
 # Optional: keep the supervisor's prompt cache warm while work is in flight (0/omitted = off).
 supervisor_keepalive_minutes = 12
+# Optional: automatically archive finished tasks and old bulletin posts in bounded daemon passes.
+archive_tasks_after = "24h"
+archive_bulletin_after = "72h"
 
 # Optional per-seat keepalive override (e.g. 4 min for a 5-min ephemeral cache, 0 to disable):
 [seats.director]
@@ -188,11 +191,11 @@ Every command takes `--json`, `--team`, `--as <seat>`, and `--request-id` (safe 
 | --- | --- |
 | `init`, `status`, `log` | Create a team; show the board; show the audit trail |
 | `spawn`, `seat …` | Start or reuse a seat; list, read, stop, release, rebind, remove, hand off, set its standing brief |
-| `task …` | `create` (`--priority P0..P3`, `--deps`, `--reviewer`, `--assign`), `list`, `show`, `assign` (`--override`), `claim` (`--override`), `update` (`--status`, `--priority`), `reopen` (another round, same count) |
+| `task …` | `create` (`--priority P0..P3`, `--deps`, `--reviewer`, `--assign`), `list` (open work by default; `--all`, `--status`, `--archived`), `show`, `assign` (`--override`), `claim` (`--override`), `update` (`--status`, `--priority`), `reopen`, `archive` (`--done-before`) |
 | `inbox`, `send` | Read your items (`--peek` to leave them unread); message a seat or `@all`/`@idle`/`@workers`/`@reviewers` |
 | `ask`, `reply`, `gate list` | Block on a decision; answer it; list open decisions |
 | `done`, `verdict` | Hand in a task; review it (`pass`, `fix`, `escalate`) |
-| `bulletin …`, `finding …` | Team-wide posts; durable evidence records |
+| `bulletin …`, `finding …` | Team-wide posts (`post`, `list` after cursor/`--all`/`--archived`/`--peek`, `archive --before`); durable evidence records |
 | `pending`, `approve` | Human approvals for roster changes |
 | `freeze`, `unfreeze` | Stop the whole team now (notify all, interrupt busy seats, refuse new work); resume |
 | `daemon …`, `preflight`, `tunnel` | Doorbells and escalations; check `hc` vs. shell agent PATH/version; remote machines |

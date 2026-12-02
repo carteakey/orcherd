@@ -81,6 +81,8 @@ fn tasks_sort_by_priority_then_age_and_status_names_next_ready_task() {
             RequestEnvelope::new(Op::TaskList {
                 status: None,
                 ready_only: true,
+                include_all: false,
+                include_archived: false,
             }),
         )
         .unwrap()
@@ -275,4 +277,291 @@ fn per_seat_wip_limit_blocks_second_active_task_and_audits_supervisor_override()
     };
     assert_eq!(claimed_t3.status, TaskStatus::InProgress);
     assert_eq!(claimed_t3.assignee_seat.as_deref(), Some("zcode1"));
+}
+
+#[test]
+fn task_list_defaults_to_open_work_and_archive_preserves_queryable_history() {
+    let (mut store, _team_id) = init_store();
+
+    let open = create_task(&mut store, "Open work", TaskPriority::P1);
+    let mut completed_ids = Vec::new();
+    for idx in 0..50 {
+        let t = create_task(&mut store, &format!("Done #{idx}"), TaskPriority::P2);
+        store
+            .apply(
+                &seat("super"),
+                RequestEnvelope::new(Op::TaskUpdate {
+                    task_id: t.task_id.clone(),
+                    status: Some(TaskStatus::Completed),
+                    priority: None,
+                }),
+            )
+            .unwrap();
+        completed_ids.push(t.task_id);
+    }
+
+    // Default `task list` returns only open work (omitting all 50 completed tasks).
+    let ReceiptData::Tasks(default_list) = store
+        .apply(
+            &seat("super"),
+            RequestEnvelope::new(Op::TaskList {
+                status: None,
+                ready_only: false,
+                include_all: false,
+                include_archived: false,
+            }),
+        )
+        .unwrap()
+        .data
+    else {
+        panic!("expected Tasks");
+    };
+    assert_eq!(default_list.len(), 1);
+    assert_eq!(default_list[0].task_id, open.task_id);
+
+    // `--all` and `--status completed` return completed non-archived tasks.
+    let ReceiptData::Tasks(all_live) = store
+        .apply(
+            &seat("super"),
+            RequestEnvelope::new(Op::TaskList {
+                status: None,
+                ready_only: false,
+                include_all: true,
+                include_archived: false,
+            }),
+        )
+        .unwrap()
+        .data
+    else {
+        panic!("expected Tasks");
+    };
+    assert_eq!(all_live.len(), 51);
+
+    let ReceiptData::Tasks(only_done) = store
+        .apply(
+            &seat("super"),
+            RequestEnvelope::new(Op::TaskList {
+                status: Some(TaskStatus::Completed),
+                ready_only: false,
+                include_all: false,
+                include_archived: false,
+            }),
+        )
+        .unwrap()
+        .data
+    else {
+        panic!("expected Tasks");
+    };
+    assert_eq!(only_done.len(), 50);
+
+    // Workers cannot archive; supervisor archives finished tasks without touching open ones.
+    let denied = store
+        .apply(
+            &seat("zcode1"),
+            RequestEnvelope::new(Op::TaskArchive {
+                done_before: None,
+                limit: None,
+            }),
+        )
+        .unwrap_err();
+    assert!(matches!(denied, Error::PermissionDenied(_)), "{denied}");
+
+    let ReceiptData::ArchiveResult { archived_count, .. } = store
+        .apply(
+            &seat("super"),
+            RequestEnvelope::new(Op::TaskArchive {
+                done_before: None,
+                limit: None,
+            }),
+        )
+        .unwrap()
+        .data
+    else {
+        panic!("expected ArchiveResult");
+    };
+    assert_eq!(archived_count, 50);
+
+    // Live `status` and `--all` now contain only the open task; `--archived` and `task show`
+    // still return the archived records intact.
+    let ReceiptData::TeamStatus(proj) = store
+        .apply(&human(), RequestEnvelope::new(Op::Status))
+        .unwrap()
+        .data
+    else {
+        panic!("expected TeamStatus");
+    };
+    assert_eq!(proj.tasks.len(), 1);
+    assert_eq!(proj.tasks[0].task_id, open.task_id);
+
+    let ReceiptData::Tasks(archived) = store
+        .apply(
+            &seat("super"),
+            RequestEnvelope::new(Op::TaskList {
+                status: None,
+                ready_only: false,
+                include_all: false,
+                include_archived: true,
+            }),
+        )
+        .unwrap()
+        .data
+    else {
+        panic!("expected Tasks");
+    };
+    assert_eq!(archived.len(), 50);
+    assert!(archived.iter().all(|t| t.archived_at.is_some()));
+
+    let ReceiptData::Task(shown) = store
+        .apply(
+            &human(),
+            RequestEnvelope::new(Op::TaskShow {
+                task_id: completed_ids[0].clone(),
+            }),
+        )
+        .unwrap()
+        .data
+    else {
+        panic!("expected Task");
+    };
+    assert!(shown.archived_at.is_some());
+}
+
+#[test]
+fn bulletin_list_tracks_seat_cursor_and_archives_without_deleting() {
+    let (mut store, _team_id) = init_store();
+
+    for i in 1..=3 {
+        store
+            .apply(
+                &seat("super"),
+                RequestEnvelope::new(Op::BulletinPost {
+                    subject: Some(format!("Update {i}")),
+                    body: format!("Body {i}"),
+                    mentions: vec![],
+                    reply_to: None,
+                    kind: None,
+                }),
+            )
+            .unwrap();
+    }
+
+    // Seat's first `bulletin list` sees all 3 posts and advances its cursor.
+    let first = store
+        .apply(
+            &seat("zcode1"),
+            RequestEnvelope::new(Op::BulletinList {
+                after_seq: None,
+                limit: None,
+                include_all: false,
+                include_archived: false,
+                peek: false,
+            }),
+        )
+        .unwrap();
+    let ReceiptData::Posts(p1) = first.data else { panic!("expected Posts") };
+    assert_eq!(p1.len(), 3);
+    assert!(first.next.is_none());
+
+    // Post #4 arrives; seat's second `bulletin list` returns only #4 and reports 3 earlier posts.
+    store
+        .apply(
+            &seat("super"),
+            RequestEnvelope::new(Op::BulletinPost {
+                subject: Some("Update 4".to_string()),
+                body: "Body 4".to_string(),
+                mentions: vec![],
+                reply_to: None,
+                kind: None,
+            }),
+        )
+        .unwrap();
+    let second = store
+        .apply(
+            &seat("zcode1"),
+            RequestEnvelope::new(Op::BulletinList {
+                after_seq: None,
+                limit: None,
+                include_all: false,
+                include_archived: false,
+                peek: true,
+            }),
+        )
+        .unwrap();
+    let ReceiptData::Posts(p2) = second.data else { panic!("expected Posts") };
+    assert_eq!(p2.len(), 1);
+    assert_eq!(p2[0].subject, "Update 4");
+    assert!(
+        second.next.as_deref().is_some_and(|n| n.contains("3 earlier post(s)")),
+        "expected earlier-post count hint, got: {:?}",
+        second.next
+    );
+
+    // Because `peek: true` was used, reading again still sees Update 4.
+    let third = store
+        .apply(
+            &seat("zcode1"),
+            RequestEnvelope::new(Op::BulletinList {
+                after_seq: None,
+                limit: None,
+                include_all: false,
+                include_archived: false,
+                peek: false,
+            }),
+        )
+        .unwrap();
+    let ReceiptData::Posts(p3) = third.data else { panic!("expected Posts") };
+    assert_eq!(p3.len(), 1);
+
+    // Archive all 4 posts; live reads return empty while `--archived` retains all 4.
+    let ReceiptData::ArchiveResult { archived_count, .. } = store
+        .apply(
+            &seat("super"),
+            RequestEnvelope::new(Op::BulletinArchive {
+                before: None,
+                limit: None,
+            }),
+        )
+        .unwrap()
+        .data
+    else {
+        panic!("expected ArchiveResult");
+    };
+    assert_eq!(archived_count, 4);
+
+    let ReceiptData::Posts(live_after) = store
+        .apply(
+            &human(),
+            RequestEnvelope::new(Op::BulletinList {
+                after_seq: None,
+                limit: None,
+                include_all: false,
+                include_archived: false,
+                peek: false,
+            }),
+        )
+        .unwrap()
+        .data
+    else {
+        panic!("expected Posts");
+    };
+    assert!(live_after.is_empty());
+
+    let ReceiptData::Posts(archived_posts) = store
+        .apply(
+            &human(),
+            RequestEnvelope::new(Op::BulletinList {
+                after_seq: None,
+                limit: None,
+                include_all: false,
+                include_archived: true,
+                peek: false,
+            }),
+        )
+        .unwrap()
+        .data
+    else {
+        panic!("expected Posts");
+    };
+    assert_eq!(archived_posts.len(), 4);
+    assert!(archived_posts.iter().all(|p| p.archived_at.is_some()));
 }

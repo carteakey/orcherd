@@ -135,6 +135,8 @@ pub struct RingBackoff {
     stall: crate::stall::StallWatch,
     /// Tracks supervisor silence for optional prompt-cache keepalive pings (#15).
     pub(crate) keepalive: crate::keepalive::KeepaliveWatch,
+    /// Throttles optional `.orcherd.toml` archive retention sweeps (#2).
+    retention: crate::retention::RetentionWatch,
 }
 
 impl RingBackoff {
@@ -376,6 +378,13 @@ pub fn tick_once(
         let project_cfg = crate::worktree::load_project_config(Path::new(&proj.team.workspace_root))
             .unwrap_or_default();
         let tick_now = Instant::now();
+        let _ = backoff.retention.maybe_sweep(
+            store,
+            &team_id,
+            &project_cfg,
+            tick_now,
+            chrono::Utc::now(),
+        );
 
         for seat in &proj.seats {
             if seat.paused_at.is_some() {

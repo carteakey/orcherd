@@ -96,6 +96,15 @@ pub enum Op {
         status: Option<TaskStatus>,
         #[serde(default)]
         ready_only: bool,
+        #[serde(default)]
+        include_all: bool,
+        #[serde(default)]
+        include_archived: bool,
+    },
+    TaskArchive {
+        done_before: Option<String>,
+        #[serde(default)]
+        limit: Option<usize>,
     },
     TaskShow {
         task_id: String,
@@ -171,6 +180,17 @@ pub enum Op {
     BulletinList {
         after_seq: Option<i64>,
         limit: Option<usize>,
+        #[serde(default)]
+        include_all: bool,
+        #[serde(default)]
+        include_archived: bool,
+        #[serde(default)]
+        peek: bool,
+    },
+    BulletinArchive {
+        before: Option<String>,
+        #[serde(default)]
+        limit: Option<usize>,
     },
     FindingAdd {
         title: String,
@@ -223,6 +243,7 @@ impl Op {
             Self::SeatBrief { .. } => "seat_brief",
             Self::TaskCreate { .. } => "task_create",
             Self::TaskList { .. } => "task_list",
+            Self::TaskArchive { .. } => "task_archive",
             Self::TaskShow { .. } => "task_show",
             Self::TaskAssign { .. } => "task_assign",
             Self::TaskClaim { .. } => "task_claim",
@@ -237,6 +258,7 @@ impl Op {
             Self::GateList { .. } => "gate_list",
             Self::BulletinPost { .. } => "bulletin_post",
             Self::BulletinList { .. } => "bulletin_list",
+            Self::BulletinArchive { .. } => "bulletin_archive",
             Self::FindingAdd { .. } => "finding_add",
             Self::FindingList => "finding_list",
             Self::PendingList => "pending_list",
@@ -356,6 +378,10 @@ pub enum ReceiptData {
         gate: Option<Box<Gate>>,
         unblocked_task_ids: Vec<String>,
         escalated: bool,
+    },
+    ArchiveResult {
+        archived_count: usize,
+        ids: Vec<String>,
     },
 }
 

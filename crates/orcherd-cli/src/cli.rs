@@ -41,7 +41,7 @@ Seats & Dispatches:
   seat        Manage seats (list | show | read | stop | abandon | release | rebind | remove | handoff)
 
 Task Board & DAGs:
-  task        Manage tasks (create | list | show | assign | claim | update)
+  task        Manage tasks (create | list | show | assign | claim | update | reopen | archive)
 
 Turn Outcomes & Gates:
   inbox       Read unread assignments, mentions, questions, and verdicts (--peek)
@@ -53,7 +53,7 @@ Turn Outcomes & Gates:
   gate        List decision and approval gates (gate list [--status pending|resolved])
 
 Bulletin, Findings & Governance:
-  bulletin    Team-wide threaded board (post --body-file | list [--after <seq>])
+  bulletin    Team-wide threaded board (post --body-file | list [--all|--archived] | archive)
   finding     Durable evidence records (add --title --evidence-file | list)
   pending     List pending human approval requests (seat removal / role handoff)
   approve     Approve a pending human approval gate (<gate_id>)
@@ -216,6 +216,7 @@ fn option_takes_value(flag: &str, preceding: &[String]) -> bool {
             | "--agent"
             | "--assign"
             | "--base-branch"
+            | "--before"
             | "--body"
             | "--body-file"
             | "--bootstrap-symlink"
@@ -225,6 +226,7 @@ fn option_takes_value(flag: &str, preceding: &[String]) -> bool {
             | "--confidence"
             | "--deps"
             | "--dir"
+            | "--done-before"
             | "--effort"
             | "--environment"
             | "--evidence"

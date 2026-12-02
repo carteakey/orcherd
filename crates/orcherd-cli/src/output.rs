@@ -280,6 +280,9 @@ pub fn format_receipt(receipt: &Receipt, json: bool) -> String {
                 task.task_id, task.status, unblocked_task_ids
             ));
         }
+        ReceiptData::ArchiveResult { archived_count, .. } => {
+            out.push_str(&format!("Archived {archived_count} record(s).\n"));
+        }
     }
 
     if let Some(ref next) = receipt.next {
@@ -324,12 +327,13 @@ orcherd task — Manage the Task Board and DAG dependencies
 
 Usage:
   orcherd task create --spec-file <path> [--title <text>] [--priority <P0|P1|P2|P3>] [--deps <id,id>] [--assign <seat>] [--reviewer <seat>] [--issue <ref>] [--json]
-  orcherd task list [--status <pending|ready|assigned|in_progress|blocked|review|completed|failed|all>] [--ready] [--json]
+  orcherd task list [--status <pending|ready|assigned|in_progress|blocked|review|completed|failed|cancelled|all>] [--ready] [--all] [--archived] [--json]
   orcherd task show <task_id> [--json]
   orcherd task assign <task_id> --to <seat> [--reviewer <seat>] [--spec-file <path>] [--override] [--json]
   orcherd task claim <task_id> [--override] [--json]
   orcherd task update <task_id> [--status <status>] [--priority <P0|P1|P2|P3>] [--json]
   orcherd task reopen <task_id> --spec-file <path> [--json]   (another round for the same assignee; keeps the review round)
+  orcherd task archive [--done-before <24h|7d|RFC3339>] [--json]   (archive finished tasks without deleting)
 ",
         "inbox" | "check" => "\
 orcherd inbox — Read and mark-read unread assignments, mentions, gate answers, and review requests
@@ -366,7 +370,8 @@ orcherd bulletin — Shared threaded team board
 
 Usage:
   orcherd bulletin post --body-file <path> [--subject <text>] [--to <@seat,@seat>] [--reply-to <post_id>] [--kind <post|handoff|authorized>] [--json]
-  orcherd bulletin list [--after <seq>] [--limit <n>] [--json]
+  orcherd bulletin list [--after <seq>] [--limit <n>] [--all] [--archived] [--peek] [--json]
+  orcherd bulletin archive [--before <24h|7d|RFC3339>] [--json]   (archive old posts without deleting)
 ",
         "finding" => "\
 orcherd finding — Record or list durable evidence-backed findings
