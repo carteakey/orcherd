@@ -91,6 +91,7 @@ fn make_terminal(address: &str, fg_name: Option<&str>, state: StatusState) -> Te
             title: String::new(),
         }),
         title: None,
+        turn: None,
     }
 }
 
@@ -565,4 +566,79 @@ fn daemon_skips_stopped_and_dead_idle_seats_without_ringing_or_escalating() {
 
     drop(core);
     let _ = server.join();
+}
+
+#[test]
+fn warm_seat_turn_ceiling_flags_status_and_recycles_only_idle_free_seats() {
+    // 1. wire::Terminal parses `turn` from herdr-core JSON.
+    let parsed: Terminal = serde_json::from_value(serde_json::json!({
+        "address": "t9",
+        "state": "live",
+        "turn": 15,
+        "status": { "state": "idle" }
+    }))
+    .unwrap();
+    assert_eq!(parsed.turn, Some(15));
+
+    // 2. Recycle decision respects ceiling, idle state, --resume, and active dispatch.
+    assert_eq!(
+        crate::spawn::should_recycle_warm_seat(&parsed, Some(12), false, false),
+        Some(15)
+    );
+    assert_eq!(
+        crate::spawn::should_recycle_warm_seat(&parsed, Some(20), false, false),
+        None
+    );
+    assert_eq!(
+        crate::spawn::should_recycle_warm_seat(&parsed, None, false, false),
+        None
+    );
+    assert_eq!(
+        crate::spawn::should_recycle_warm_seat(&parsed, Some(12), true, false),
+        None,
+        "--resume must not recycle"
+    );
+    assert_eq!(
+        crate::spawn::should_recycle_warm_seat(&parsed, Some(12), false, true),
+        None,
+        "active dispatch must not recycle"
+    );
+    let working = make_terminal("t9", Some("antigravity"), StatusState::Working);
+    let working_high = Terminal { turn: Some(30), ..working };
+    assert_eq!(
+        crate::spawn::should_recycle_warm_seat(&working_high, Some(12), false, false),
+        None,
+        "working seat must not recycle mid-turn"
+    );
+
+    // 3. `orcherd status` formatting surfaces turns and `[RECYCLE]` past max_warm_turns.
+    let mut store = Store::open_in_memory().unwrap();
+    let human = Actor::Human { terminal: None };
+    let team_id = store
+        .apply(
+            &human,
+            RequestEnvelope::new(Op::Init {
+                name: "small-crew".to_owned(),
+                template: Some(TemplateKind::Small),
+                goal: None,
+                workspace_root: "/tmp/small-crew".to_owned(),
+                bootstrap_symlinks: vec![],
+                bootstrap_copies: vec![],
+            }),
+        )
+        .unwrap()
+        .team_id;
+    let mut receipt = store
+        .apply(&human, RequestEnvelope::new(Op::Status).with_team(&team_id))
+        .unwrap();
+    if let ReceiptData::TeamStatus(ref mut proj) = receipt.data {
+        proj.max_warm_turns = Some(12);
+        proj.seat_turns.insert("w1".to_owned(), 15);
+        proj.seat_turns.insert("w2".to_owned(), 4);
+    }
+    let formatted = crate::output::format_receipt(&receipt, false);
+    assert!(formatted.contains("w1 [worker]"), "missing w1 line: {formatted}");
+    assert!(formatted.contains("turns=15/12 [RECYCLE]"), "missing recycle tag: {formatted}");
+    assert!(formatted.contains("turns=4/12"), "missing w2 turns: {formatted}");
+    assert!(!formatted.contains("turns=4/12 [RECYCLE]"), "w2 must not be flagged: {formatted}");
 }

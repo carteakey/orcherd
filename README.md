@@ -136,6 +136,8 @@ supervisor_keepalive_minutes = 12
 # Optional: automatically archive finished tasks and old bulletin posts in bounded daemon passes.
 archive_tasks_after = "24h"
 archive_bulletin_after = "72h"
+# Optional: warm-seat turn ceiling; flags seats in `status` and recycles idle seats on `spawn --task`.
+max_warm_turns = 12
 
 # Optional per-seat keepalive override (e.g. 4 min for a 5-min ephemeral cache, 0 to disable):
 [seats.director]

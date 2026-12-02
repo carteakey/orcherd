@@ -291,6 +291,7 @@ mod tests {
                 title: String::new(),
             }),
             title: None,
+            turn: None,
         }
     }
 

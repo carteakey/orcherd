@@ -118,7 +118,7 @@ pub fn run_from_args(raw_args: Vec<String>) -> Result<i32, CliError> {
         "preflight" => preflight::handle_preflight(rest, &global),
         "tunnel" => tunnel::handle_tunnel(rest, &global),
         "init" => handle_init(rest, &global),
-        "status" => execute_op(Op::Status, &global),
+        "status" => handle_status(&global),
         "spawn" | "worker-start" => spawn::handle_spawn(rest, &global),
         "seat" => handle_seat(rest, &global),
         "task" => handle_task(rest, &global),
@@ -580,6 +580,42 @@ pub fn run_op_raw(op: Op, global: &GlobalFlags) -> Result<Receipt, String> {
 
 pub(crate) fn execute_op(op: Op, global: &GlobalFlags) -> Result<i32, String> {
     let receipt = run_op_raw(op, global)?;
+    outln!("{}", format_receipt(&receipt, global.json));
+    Ok(0)
+}
+
+fn handle_status(global: &GlobalFlags) -> Result<i32, String> {
+    let mut receipt = run_op_raw(Op::Status, global)?;
+    if let orcherd_core::ReceiptData::TeamStatus(ref mut proj) = receipt.data {
+        if let Ok(cfg) = worktree::load_project_config(Path::new(&proj.team.workspace_root)) {
+            proj.max_warm_turns = cfg.max_warm_turns();
+        }
+        if let Ok(ep) = orcherd_hc::Endpoint::resolve_env()
+            && let Ok(core) = orcherd_hc::Core::connect(&ep)
+            && let Ok(listed) = core.list(false)
+        {
+            for seat in &proj.seats {
+                if let orcherd_core::Address::Core {
+                    ref machine,
+                    ref terminal,
+                } = seat.address
+                {
+                    let target_addr = match machine {
+                        Some(m) if !terminal.contains('/') => format!("{m}/{terminal}"),
+                        _ => terminal.clone(),
+                    };
+                    if let Some(turn) = listed
+                        .terminals
+                        .iter()
+                        .find(|r| r.address == target_addr || r.address == *terminal)
+                        .and_then(|r| r.turn)
+                    {
+                        proj.seat_turns.insert(seat.name.clone(), turn);
+                    }
+                }
+            }
+        }
+    }
     outln!("{}", format_receipt(&receipt, global.json));
     Ok(0)
 }

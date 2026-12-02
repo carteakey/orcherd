@@ -31,6 +31,10 @@ bootstrap_symlinks = [
   "formats/gta6/.venv",
   "formats/gta6/work",
 ]
+# Optional: warm-seat turn ceiling (0 or omitted = off). `ORCHERD status` shows live turn
+# counts and flags seats at or past `max_warm_turns` with `[RECYCLE]`; `ORCHERD spawn --task`
+# recycles idle seats past the ceiling fresh instead of warm-reusing a drifted session.
+max_warm_turns = 12
 
 # Optional: override a harness's base binary and flags; --model and resume flags still append.
 [agents.antigravity]

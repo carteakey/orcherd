@@ -735,6 +735,8 @@ pub(crate) fn build_team_projection(conn: &Connection, team_id: &str) -> Result<
         pending_gates,
         unread_counts,
         doorbells,
+        seat_turns: BTreeMap::new(),
+        max_warm_turns: None,
     })
 }
 

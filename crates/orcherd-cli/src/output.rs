@@ -47,9 +47,17 @@ pub fn format_receipt(receipt: &Receipt, json: bool) -> String {
             out.push_str(&format!("Seats ({}):\n", proj.seats.len()));
             for seat in &proj.seats {
                 let unread = proj.unread_counts.get(&seat.name).copied().unwrap_or(0);
+                let turn_tag = match (proj.seat_turns.get(&seat.name).copied(), proj.max_warm_turns) {
+                    (Some(turns), Some(limit)) if turns >= limit => {
+                        format!(" turns={turns}/{limit} [RECYCLE]")
+                    }
+                    (Some(turns), Some(limit)) => format!(" turns={turns}/{limit}"),
+                    (Some(turns), None) => format!(" turns={turns}"),
+                    (None, _) => String::new(),
+                };
                 let paused_tag = if seat.paused_at.is_some() { " [PAUSED]" } else { "" };
                 out.push_str(&format!(
-                    "  - {} [{}] agent={} address={} unread={}{paused_tag}\n",
+                    "  - {} [{}] agent={} address={} unread={}{turn_tag}{paused_tag}\n",
                     seat.name, seat.role, seat.agent, seat.address, unread
                 ));
             }

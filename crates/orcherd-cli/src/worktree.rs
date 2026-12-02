@@ -103,6 +103,10 @@ pub struct TeamConfigSection {
     /// Optional default verification gates for `orcherd land` when a task defines none (#5).
     #[serde(default)]
     pub land_gates: Vec<String>,
+    /// Optional warm-seat turn ceiling (#20). Seats at or past this turn count are
+    /// flagged in `orcherd status` and recycled fresh on the next idle `spawn --task`.
+    #[serde(default)]
+    pub max_warm_turns: Option<u64>,
     #[serde(default)]
     pub name: Option<String>,
     /// Optional interval (minutes) for supervisor prompt-cache keepalive pings while
@@ -124,6 +128,11 @@ impl ProjectConfigFile {
             .and_then(|s| s.keepalive_minutes)
             .or(self.team.supervisor_keepalive_minutes)?;
         (minutes > 0).then(|| Duration::from_secs(minutes.saturating_mul(60)))
+    }
+
+    /// Configured warm-seat turn ceiling (`[team].max_warm_turns`), or `None` when disabled (#20).
+    pub fn max_warm_turns(&self) -> Option<u64> {
+        self.team.max_warm_turns.filter(|&n| n > 0)
     }
 }
 

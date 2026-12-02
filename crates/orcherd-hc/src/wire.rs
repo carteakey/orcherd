@@ -39,6 +39,9 @@ pub struct Terminal {
     pub status: Option<Status>,
     #[serde(default)]
     pub title: Option<String>,
+    /// Cumulative agent turn count reported by `herdr-core` (`hc ls`), when available (#20).
+    #[serde(default)]
+    pub turn: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

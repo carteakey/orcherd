@@ -228,6 +228,9 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
 
     // Before SpawnPrepare decides warm_reuse, verify against live herdr-core that any
     // bound terminal is still alive and still has the expected agent in front (SPEC.md §3.2).
+    // When `[team].max_warm_turns` is set and an idle seat reached the ceiling, recycle it
+    // fresh on the next task dispatch instead of warm-reusing a drifted session (#20).
+    let mut recycle_note = None;
     if let Ok(ref core) = core_res
         && let Ok(proj) = store.team_projection(&team.team_id)
         && let Some(existing) = proj.seats.iter().find(|s| s.name == seat_name)
@@ -241,15 +244,39 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
             _ => t.clone(),
         };
         let expected_agent = agent.as_deref().unwrap_or(&existing.agent);
-        let still_alive = core.list(false).ok().is_some_and(|list| {
+        let listed = core.list(false).ok();
+        let rec = listed.as_ref().and_then(|list| {
             list.terminals
                 .iter()
                 .find(|r| r.address == target_addr || r.address == *t)
-                .is_some_and(|rec| {
-                    rec.foreground.is_none() || agent_in_front(rec, expected_agent)
-                })
         });
-        if !still_alive {
+        let still_alive =
+            rec.is_some_and(|r| r.foreground.is_none() || agent_in_front(r, expected_agent));
+        let has_active_dispatch = proj
+            .active_dispatches
+            .iter()
+            .any(|d| d.seat_id == existing.seat_id && d.state.is_active());
+        let recycle_turns = if still_alive && (task_id.is_some() || resolved_spec.is_some()) {
+            rec.and_then(|r| {
+                should_recycle_warm_seat(
+                    r,
+                    project_cfg.max_warm_turns(),
+                    resume_session.is_some(),
+                    has_active_dispatch,
+                )
+            })
+        } else {
+            None
+        };
+        if let Some(turns) = recycle_turns {
+            let _ = core.kill(&target_addr);
+            if let Some(limit) = project_cfg.max_warm_turns() {
+                recycle_note = Some(format!(
+                    "Recycled warm seat `{seat_name}` after {turns} turns (max_warm_turns={limit})."
+                ));
+            }
+        }
+        if !still_alive || recycle_turns.is_some() {
             let _ = store.apply(
                 &actor,
                 RequestEnvelope::new(Op::SeatRebind {
@@ -552,6 +579,7 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
         *r_seat = updated_seat;
     }
     agy_trust::append_note(&mut receipt, trust_note);
+    agy_trust::append_note(&mut receipt, recycle_note);
     if let Some(warning) = prepared_wt.and_then(|(_, wt)| wt.warning) {
         receipt.next = Some(match receipt.next.take() {
             Some(existing) if !existing.trim().is_empty() => format!("{warning}. {existing}"),
@@ -560,4 +588,28 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
     }
     outln!("{}", format_receipt(&receipt, global.json));
     Ok(if receipt.failed_stage.is_some() { 1 } else { 0 })
+}
+
+/// Returns `Some(turn_count)` when a live warm seat should be recycled fresh
+/// before dispatching a new task: `max_warm_turns` is configured, `--resume`
+/// was not requested, the seat has no active dispatch and is not mid-turn
+/// (`Working`), and `rec.turn >= max_warm_turns` (#20).
+pub(crate) fn should_recycle_warm_seat(
+    rec: &orcherd_hc::wire::Terminal,
+    max_warm_turns: Option<u64>,
+    resume_requested: bool,
+    has_active_dispatch: bool,
+) -> Option<u64> {
+    let limit = max_warm_turns.filter(|&n| n > 0)?;
+    if resume_requested || has_active_dispatch {
+        return None;
+    }
+    if rec
+        .status
+        .as_ref()
+        .is_some_and(|s| s.state == orcherd_hc::wire::StatusState::Working)
+    {
+        return None;
+    }
+    rec.turn.filter(|&turns| turns >= limit)
 }

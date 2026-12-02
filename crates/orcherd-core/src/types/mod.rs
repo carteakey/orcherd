@@ -621,6 +621,12 @@ pub struct TeamProjection {
     pub pending_gates: Vec<Gate>,
     pub unread_counts: BTreeMap<String, usize>,
     pub doorbells: Vec<Doorbell>,
+    /// Live turn counts reported by `herdr-core` per seat name, when reachable (#20).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub seat_turns: BTreeMap<String, u64>,
+    /// Optional warm-seat turn ceiling from `.orcherd.toml` `[team].max_warm_turns` (#20).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_warm_turns: Option<u64>,
 }
 
 /// Authenticated caller identity executing a store operation.
