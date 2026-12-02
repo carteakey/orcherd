@@ -137,6 +137,8 @@ pub struct RingBackoff {
     pub(crate) keepalive: crate::keepalive::KeepaliveWatch,
     /// Throttles optional `.orcherd.toml` archive retention sweeps (#2).
     retention: crate::retention::RetentionWatch,
+    /// Budget-overrun escalations already sent to the supervisor, keyed by `(team_id, task_id)` (#4).
+    budget_notified: BTreeSet<(String, String)>,
 }
 
 impl RingBackoff {
@@ -385,6 +387,36 @@ pub fn tick_once(
             tick_now,
             chrono::Utc::now(),
         );
+
+        // Flag newly overrunning budgeted tasks once to the supervisor (#4).
+        let active_overrun_keys: BTreeSet<(String, String)> = proj
+            .budget_overruns
+            .iter()
+            .map(|ov| (team_id.clone(), ov.task_id.clone()))
+            .collect();
+        backoff
+            .budget_notified
+            .retain(|(tid, task_id)| tid != &team_id || active_overrun_keys.contains(&(tid.clone(), task_id.clone())));
+        for ov in &proj.budget_overruns {
+            let key = (team_id.clone(), ov.task_id.clone());
+            if let Some(seat_name) = ov.seat.as_deref()
+                && backoff.budget_notified.insert(key)
+            {
+                let _ = store.apply(
+                    &actor,
+                    RequestEnvelope::new(Op::DaemonEscalate {
+                        seat: seat_name.to_owned(),
+                        dispatch_id: Some(ov.task_id.clone()),
+                        stop_reason: "budget_overrun".to_owned(),
+                        detail: format!(
+                            "Task '{}' ({}) on seat `{seat_name}` exceeded its {}m budget (elapsed {}m). Check `orcherd status` or ask the seat to hand in with `orcherd done --outcome partial`.",
+                            ov.title, ov.task_id, ov.budget_minutes, ov.elapsed_minutes
+                        ),
+                    })
+                    .with_team(&team_id),
+                );
+            }
+        }
 
         for seat in &proj.seats {
             if seat.paused_at.is_some() {

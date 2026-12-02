@@ -1,6 +1,6 @@
 //! Human-readable and `--json` formatting for `Receipt` and CLI commands.
 
-use orcherd_core::{ModelCheckStatus, Receipt, ReceiptData};
+use orcherd_core::{ModelCheckStatus, Receipt, ReceiptData, Task, TaskStatus};
 use serde::Serialize;
 use std::io::{self, Write as _};
 
@@ -66,9 +66,24 @@ pub fn format_receipt(receipt: &Receipt, json: bool) -> String {
                     next_task.task_id, next_task.priority, next_task.title
                 ));
             }
+            if !proj.budget_overruns.is_empty() {
+                out.push_str(&format!("Budget overruns ({}):\n", proj.budget_overruns.len()));
+                for ov in &proj.budget_overruns {
+                    out.push_str(&format!(
+                        "  ! {} ({}) {}m/{}m — {}\n",
+                        ov.task_id,
+                        ov.seat.as_deref().unwrap_or("-"),
+                        ov.elapsed_minutes,
+                        ov.budget_minutes,
+                        ov.title
+                    ));
+                }
+            }
+            let now_utc = chrono::Utc::now();
             for task in &proj.tasks {
+                let budget_note = format_task_budget(task, now_utc);
                 out.push_str(&format!(
-                    "  - {} [{}] [{}] {} (assignee: {}, reviewer: {})\n",
+                    "  - {} [{}] [{}] {} (assignee: {}, reviewer: {}){budget_note}\n",
                     task.task_id,
                     task.priority,
                     task.status,
@@ -291,6 +306,41 @@ pub fn format_receipt(receipt: &Receipt, json: bool) -> String {
     out.trim_end().to_owned()
 }
 
+fn format_task_budget(task: &Task, now_utc: chrono::DateTime<chrono::Utc>) -> String {
+    let mut parts = Vec::new();
+    if let Some(limit) = task.budget_minutes {
+        let is_active = matches!(
+            task.status,
+            TaskStatus::InProgress | TaskStatus::Assigned | TaskStatus::Blocked
+        );
+        if is_active
+            && let Some(raw) = task.started_at.as_deref()
+            && let Ok(ts) = chrono::DateTime::parse_from_rfc3339(raw)
+        {
+            let elapsed_secs = now_utc
+                .signed_duration_since(ts.with_timezone(&chrono::Utc))
+                .num_seconds()
+                .max(0);
+            let elapsed_mins = elapsed_secs / 60;
+            if elapsed_secs > i64::from(limit) * 60 {
+                parts.push(format!("{elapsed_mins}m/{limit}m OVER"));
+            } else {
+                parts.push(format!("{elapsed_mins}m/{limit}m"));
+            }
+        } else {
+            parts.push(format!("{limit}m"));
+        }
+    }
+    if let Some(tokens) = task.budget_tokens {
+        parts.push(format!("{tokens} tok"));
+    }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!(" [budget: {}]", parts.join(", "))
+    }
+}
+
 pub fn subcommand_help(cmd: &str) -> &'static str {
     match cmd {
         "init" => "\
@@ -326,7 +376,7 @@ Usage:
 orcherd task — Manage the Task Board and DAG dependencies
 
 Usage:
-  orcherd task create --spec-file <path> [--title <text>] [--priority <P0|P1|P2|P3>] [--deps <id,id>] [--assign <seat>] [--reviewer <seat>] [--issue <ref>] [--json]
+  orcherd task create --spec-file <path> [--title <text>] [--priority <P0|P1|P2|P3>] [--budget-minutes <n>] [--budget-tokens <n>] [--deps <id,id>] [--assign <seat>] [--reviewer <seat>] [--issue <ref>] [--json]
   orcherd task list [--status <pending|ready|assigned|in_progress|blocked|review|completed|failed|cancelled|all>] [--ready] [--all] [--archived] [--json]
   orcherd task show <task_id> [--json]
   orcherd task assign <task_id> --to <seat> [--reviewer <seat>] [--spec-file <path>] [--override] [--json]
@@ -358,7 +408,7 @@ Usage: orcherd reply <gate_id|item_id> --body-file <path> [--json]
         "done" | "worker-done" => "\
 orcherd done — Settle an active task and trigger blind review or DAG unblocking
 
-Usage: orcherd done [<task_id>] --result-file <path> [--branch <name>] [--commit <sha>] [--outcome <succeeded|failed>] [--json]
+Usage: orcherd done [<task_id>] --result-file <path> [--branch <name>] [--commit <sha>] [--outcome <succeeded|partial|failed>] [--json]
 ",
         "verdict" => "\
 orcherd verdict — Record a blind reviewer verdict (pass, fix, or escalate)

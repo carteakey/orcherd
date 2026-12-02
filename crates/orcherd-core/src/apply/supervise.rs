@@ -4,6 +4,7 @@
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::OpOutcome;
+use crate::budget::render_task_brief;
 use crate::error::{Error, Result};
 use crate::store::{build_team_projection, list_seats, resolve_seat, resolve_task, write_inbox};
 use crate::types::{Actor, Address, InboxKind, Op, ReceiptData, SeatRole, Task, TaskStatus};
@@ -153,11 +154,12 @@ pub(super) fn exec_task_reopen(conn: &Connection, team_id: &str, actor: &Actor, 
         return Err(Error::validation(format!("task '{}' has no assignee to reopen it for; use `task assign`", task.task_id)));
     };
     conn.execute(
-        "UPDATE tasks SET status = 'assigned', spec = ?1, completed_at = NULL, updated_at = ?2 WHERE task_id = ?3",
+        "UPDATE tasks SET status = 'assigned', spec = ?1, started_at = NULL, completed_at = NULL, updated_at = ?2 WHERE task_id = ?3",
         params![spec, now, task.task_id],
     )?;
     let subject = format!("Reopened (review round {}): {}", task.review_round, task.title);
-    write_inbox(conn, team_id, assignee, actor.actor_name(), InboxKind::Assigned, &task.task_id, &subject, spec, now)?;
+    let brief = render_task_brief(spec, task.budget_minutes, task.budget_tokens);
+    write_inbox(conn, team_id, assignee, actor.actor_name(), InboxKind::Assigned, &task.task_id, &subject, &brief, now)?;
     let updated = resolve_task(conn, team_id, &task.task_id)?;
     Ok(OpOutcome::simple(team_id, Some(updated.task_id.clone()), ReceiptData::Task(Box::new(updated))))
 }

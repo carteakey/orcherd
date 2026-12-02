@@ -71,6 +71,8 @@ fn task_create_op(title: &str, deps: Vec<String>, assign: Option<&str>, reviewer
         issue_ref: None,
         parent_id: None,
         placement: None,
+        budget_minutes: None,
+        budget_tokens: None,
     }
 }
 

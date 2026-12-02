@@ -6,6 +6,7 @@ use serde_json::json;
 
 use super::OpOutcome;
 use super::supervise::{refuse_if_finished, require_supervisor};
+use crate::budget::render_task_brief;
 use crate::error::{Error, Result};
 use crate::store::{
     check_reviewer_blindness, derive_title, list_active_tasks_for_seat, new_id, resolve_task,
@@ -67,12 +68,20 @@ pub(super) fn exec_task_create(
         issue_ref,
         parent_id,
         placement,
+        budget_minutes,
+        budget_tokens,
     } = op
     else {
         return Err(Error::validation("expected TaskCreate"));
     };
     if spec.trim().is_empty() {
         return Err(Error::validation("task spec must not be empty"));
+    }
+    if budget_minutes == Some(0) {
+        return Err(Error::validation("`--budget-minutes` must be greater than 0"));
+    }
+    if budget_tokens == Some(0) {
+        return Err(Error::validation("`--budget-tokens` must be greater than 0"));
     }
     let clean_assign = assign
         .as_deref()
@@ -114,7 +123,7 @@ pub(super) fn exec_task_create(
     let deps_json = serde_json::to_string(&canonical_deps)?;
 
     conn.execute(
-        "INSERT INTO tasks (task_id, team_id, parent_id, title, spec, placement, priority, status, deps, assignee_seat, reviewer_seat, review_round, issue_ref, created_by, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0, ?12, ?13, ?14, ?14)",
+        "INSERT INTO tasks (task_id, team_id, parent_id, title, spec, placement, priority, status, deps, assignee_seat, reviewer_seat, review_round, issue_ref, budget_minutes, budget_tokens, created_by, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0, ?12, ?13, ?14, ?15, ?16, ?16)",
         params![
             task_id,
             team_id,
@@ -128,6 +137,8 @@ pub(super) fn exec_task_create(
             clean_assign,
             clean_reviewer,
             issue_ref,
+            budget_minutes.map(i64::from),
+            budget_tokens.and_then(|v| i64::try_from(v).ok()),
             actor.actor_name(),
             now
         ],
@@ -136,6 +147,7 @@ pub(super) fn exec_task_create(
     if let Some(assignee) = clean_assign
         && initial_status != TaskStatus::Pending
     {
+        let brief = render_task_brief(&spec, budget_minutes, budget_tokens);
         write_inbox(
             conn,
             team_id,
@@ -144,7 +156,7 @@ pub(super) fn exec_task_create(
             InboxKind::Assigned,
             &task_id,
             &final_title,
-            &spec,
+            &brief,
             now,
         )?;
     }
@@ -212,6 +224,7 @@ pub(super) fn exec_task_assign(
     // Pending tasks wait on unfinished deps; `unblock_ready_dag_tasks` will notify
     // the assignee once prerequisites complete (matching `exec_task_create`).
     if new_status != TaskStatus::Pending {
+        let brief = render_task_brief(new_spec, task.budget_minutes, task.budget_tokens);
         write_inbox(
             conn,
             team_id,
@@ -220,7 +233,7 @@ pub(super) fn exec_task_assign(
             InboxKind::Assigned,
             &task.task_id,
             &task.title,
-            new_spec,
+            &brief,
             now,
         )?;
     }
@@ -267,7 +280,7 @@ pub(super) fn exec_task_claim(
         override_wip,
     )?;
     let changed = conn.execute(
-        "UPDATE tasks SET status = 'in_progress', assignee_seat = ?1, updated_at = ?2 WHERE task_id = ?3 AND status IN ('ready', 'assigned')",
+        "UPDATE tasks SET status = 'in_progress', assignee_seat = ?1, started_at = COALESCE(started_at, ?2), updated_at = ?2 WHERE task_id = ?3 AND status IN ('ready', 'assigned')",
         params![clean_seat, now, task.task_id],
     )?;
     if changed == 0 {
@@ -311,11 +324,17 @@ pub(super) fn exec_task_update(
     } else {
         task.completed_at.as_deref()
     };
+    let started_at = if status == Some(TaskStatus::InProgress) && task.started_at.is_none() {
+        Some(now)
+    } else {
+        task.started_at.as_deref()
+    };
     conn.execute(
-        "UPDATE tasks SET status = ?1, priority = ?2, completed_at = ?3, updated_at = ?4 WHERE task_id = ?5",
+        "UPDATE tasks SET status = ?1, priority = ?2, started_at = ?3, completed_at = ?4, updated_at = ?5 WHERE task_id = ?6",
         params![
             new_status.as_str(),
             new_priority.as_str(),
+            started_at,
             completed_at,
             now,
             task.task_id

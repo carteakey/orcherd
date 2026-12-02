@@ -620,6 +620,8 @@ keepalive_minutes = 0
                     issue_ref: None,
                     parent_id: None,
                     placement: None,
+                    budget_minutes: None,
+                    budget_tokens: None,
                 })
                 .with_team(&team_id),
             )

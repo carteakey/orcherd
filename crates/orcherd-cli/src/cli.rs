@@ -3,8 +3,7 @@
 use crate::{
     board::{
         handle_approve, handle_ask, handle_bulletin, handle_done, handle_finding, handle_gate,
-        handle_inbox, handle_log, handle_reply, handle_seat, handle_send, handle_task,
-        handle_verdict,
+        handle_inbox, handle_log, handle_reply, handle_seat, handle_send, handle_verdict,
     },
     daemon,
     identity::{
@@ -13,7 +12,7 @@ use crate::{
     },
     mod_install,
     output::{format_receipt, print_value, subcommand_help},
-    preflight, remote, skills, spawn, tunnel, worktree,
+    preflight, remote, skills, spawn, task_cmd::handle_task, tunnel, worktree,
 };
 use orcherd_core::{Op, Receipt, RequestEnvelope, Store, TemplateKind};
 use std::{
@@ -48,7 +47,7 @@ Turn Outcomes & Gates:
   send        Send a direct or @group message (--to, --subject, --body-file)
   ask         Create a blocking decision gate for the supervisor (--question, --body-file)
   reply       Answer a decision gate or inbox item (<gate_id>, --body-file)
-  done        Complete an active task (--result-file, --outcome succeeded|failed)
+  done        Complete an active task (--result-file, --outcome succeeded|partial|failed)
   verdict     Record a blind reviewer verdict (<task_id>, --verdict pass|fix|escalate, --body-file)
   gate        List decision and approval gates (gate list [--status pending|resolved])
 
@@ -222,6 +221,8 @@ fn option_takes_value(flag: &str, preceding: &[String]) -> bool {
             | "--bootstrap-symlink"
             | "--branch"
             | "--brief-file"
+            | "--budget-minutes"
+            | "--budget-tokens"
             | "--commit"
             | "--confidence"
             | "--deps"

@@ -3,6 +3,7 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 
+use crate::budget::render_task_brief;
 use crate::error::{Error, Result};
 use crate::store::{
     self, Store, build_team_projection, check_reviewer_blindness, derive_title,
@@ -389,7 +390,7 @@ fn exec_spawn_prepare(conn: &Connection, team_id: &str, actor: &Actor, now: &str
         }
         let new_spec = spec.as_deref().unwrap_or(&task.spec);
         let new_title = title.as_deref().unwrap_or(&task.title);
-        conn.execute("UPDATE tasks SET title = ?1, spec = ?2, assignee_seat = ?3, status = 'in_progress', updated_at = ?4 WHERE task_id = ?5", params![new_title, new_spec, seat_record.name, now, task.task_id])?;
+        conn.execute("UPDATE tasks SET title = ?1, spec = ?2, assignee_seat = ?3, status = 'in_progress', started_at = COALESCE(started_at, ?4), updated_at = ?4 WHERE task_id = ?5", params![new_title, new_spec, seat_record.name, now, task.task_id])?;
         Some(resolve_task(conn, team_id, &task.task_id)?)
     } else if let Some(prev) = &prev_dispatch {
         let task = resolve_task(conn, team_id, &prev.task_id)?;
@@ -397,13 +398,13 @@ fn exec_spawn_prepare(conn: &Connection, team_id: &str, actor: &Actor, now: &str
         if let Some(rev) = task.reviewer_seat.as_deref() {
             check_reviewer_blindness(conn, team_id, &seat_record.name, rev)?;
         }
-        conn.execute("UPDATE tasks SET assignee_seat = ?1, status = 'in_progress', updated_at = ?2 WHERE task_id = ?3", params![seat_record.name, now, task.task_id])?;
+        conn.execute("UPDATE tasks SET assignee_seat = ?1, status = 'in_progress', started_at = COALESCE(started_at, ?2), updated_at = ?2 WHERE task_id = ?3", params![seat_record.name, now, task.task_id])?;
         Some(resolve_task(conn, team_id, &task.task_id)?)
     } else if let Some(spec_text) = spec.as_deref() {
         let derived_title = title.unwrap_or_else(|| derive_title(spec_text));
         let tid = new_id("task");
         conn.execute(
-            "INSERT INTO tasks (task_id, team_id, title, spec, status, deps, assignee_seat, created_by, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, 'in_progress', '[]', ?5, ?6, ?7, ?7)",
+            "INSERT INTO tasks (task_id, team_id, title, spec, status, deps, assignee_seat, started_at, created_by, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, 'in_progress', '[]', ?5, ?7, ?6, ?7, ?7)",
             params![tid, team_id, derived_title, spec_text, seat_record.name, actor.actor_name(), now],
         )?;
         Some(resolve_task(conn, team_id, &tid)?)
@@ -429,7 +430,8 @@ fn exec_spawn_prepare(conn: &Connection, team_id: &str, actor: &Actor, now: &str
             "INSERT INTO dispatches (dispatch_id, team_id, task_id, seat_id, retry_of_dispatch_id, state, stage, failure_count, machine, terminal_address, worktree_path, consumer_generation, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0, ?12, ?12)",
             params![dispatch_id, team_id, task.task_id, seat_record.seat_id, prev_dispatch.as_ref().map(|d| d.dispatch_id.as_str()), state.as_str(), stage, inherited_failures, mach, term, wt, now],
         )?;
-        write_inbox(conn, team_id, &seat_record.name, actor.actor_name(), InboxKind::Dispatch, &dispatch_id, &task.title, &task.spec, now)?;
+        let brief = render_task_brief(&task.spec, task.budget_minutes, task.budget_tokens);
+        write_inbox(conn, team_id, &seat_record.name, actor.actor_name(), InboxKind::Dispatch, &dispatch_id, &task.title, &brief, now)?;
         Some(resolve_dispatch(conn, team_id, &dispatch_id)?)
     } else {
         None
@@ -586,6 +588,7 @@ fn exec_done(
         if let Some(disp) = find_active_dispatch_for_seat(conn, team_id, &seat.seat_id, Some(&task.task_id))? {
             let (new_state, new_stage) = match outcome {
                 DoneOutcome::Succeeded => (DispatchState::SettledSucceeded, "completed"),
+                DoneOutcome::Partial => (DispatchState::SettledSucceeded, "partial"),
                 DoneOutcome::Failed => (DispatchState::SettledFailed, "failed"),
             };
             conn.execute("UPDATE dispatches SET state = ?1, stage = ?2, settled_at = ?3, updated_at = ?3 WHERE dispatch_id = ?4", params![new_state.as_str(), new_stage, now, disp.dispatch_id])?;
@@ -601,6 +604,10 @@ fn exec_done(
     let mut unblocked_task_ids = Vec::new();
 
     match outcome {
+        DoneOutcome::Partial => {
+            conn.execute("UPDATE tasks SET status = 'blocked', assignee_seat = COALESCE(assignee_seat, ?1), result = ?2, branch = COALESCE(?3, branch), commit_sha = COALESCE(?4, commit_sha), updated_at = ?5 WHERE task_id = ?6", params![actor.actor_name(), result, branch, commit_sha, now, task.task_id])?;
+            write_inbox(conn, team_id, &supervisor, actor.actor_name(), InboxKind::WorkerDone, &task.task_id, &format!("Task partial (stopped at budget): {}", task.title), result, now)?;
+        }
         DoneOutcome::Failed => {
             conn.execute("UPDATE tasks SET status = 'failed', assignee_seat = COALESCE(assignee_seat, ?1), result = ?2, branch = COALESCE(?3, branch), commit_sha = COALESCE(?4, commit_sha), updated_at = ?5 WHERE task_id = ?6", params![actor.actor_name(), result, branch, commit_sha, now, task.task_id])?;
             write_inbox(conn, team_id, &supervisor, actor.actor_name(), InboxKind::WorkerDone, &task.task_id, &format!("Task failed: {}", task.title), result, now)?;
@@ -805,6 +812,23 @@ fn exec_daemon_record_doorbell(conn: &Connection, team_id: &str, now: &str, seat
 fn exec_daemon_escalate(conn: &Connection, team_id: &str, now: &str, seat_ref: &str, dispatch_ref: Option<&str>, stop_reason: &str, detail: &str) -> Result<OpOutcome> {
     let seat = resolve_seat(conn, team_id, seat_ref)?;
     let supervisor = find_supervisor_seat_name(conn, team_id)?;
+
+    if stop_reason == "budget_overrun" {
+        let ref_id = format!("budget:{}", dispatch_ref.unwrap_or(&seat.seat_id));
+        if seat.role != SeatRole::Supervisor && seat.name != supervisor {
+            write_dedup_escalation_inbox(
+                conn,
+                team_id,
+                &supervisor,
+                &seat.name,
+                &ref_id,
+                &format!("Task budget overrun on '{}'", seat.name),
+                detail,
+                now,
+            )?;
+        }
+        return Ok(OpOutcome::simple(team_id, Some(ref_id), ReceiptData::Seat(Box::new(seat))));
+    }
 
     let target_dispatch = if let Some(dref) = dispatch_ref {
         Some(resolve_dispatch(conn, team_id, dref)?)

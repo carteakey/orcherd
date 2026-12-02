@@ -1,6 +1,7 @@
 //! Orcherd core domain types, SQLite WAL store, and transactional `apply()` engine.
 
 pub mod apply;
+pub mod budget;
 pub mod error;
 pub mod schema;
 pub mod store;
@@ -19,14 +20,15 @@ mod tests_tasks;
 mod tests_team;
 
 pub use apply::{apply, apply_with_replay};
+pub use budget::render_task_brief;
 pub use error::{Error, Result};
 pub use schema::{SCHEMA_VERSION, init_schema, read_user_version};
 pub use store::{Store, format_doorbell};
 pub use templates::{SeatTemplate, template_seats};
 pub use types::{
-    Actor, Address, AuditRow, Confidence, DEFAULT_SEAT_WIP_LIMIT, Dispatch, DispatchState,
-    DoneOutcome, Doorbell, DoorbellOutcome, Finding, Gate, GateKind, GateStatus, InboxItem,
-    InboxKind, ModelCheck, ModelCheckStatus, Op, Post, PostKind, Receipt, ReceiptData,
+    Actor, Address, AuditRow, BudgetOverrun, Confidence, DEFAULT_SEAT_WIP_LIMIT, Dispatch,
+    DispatchState, DoneOutcome, Doorbell, DoorbellOutcome, Finding, Gate, GateKind, GateStatus,
+    InboxItem, InboxKind, ModelCheck, ModelCheckStatus, Op, Post, PostKind, Receipt, ReceiptData,
     RequestEnvelope, Seat, SeatRole, Task, TaskPriority, TaskStatus, Team, TeamProjection,
     TemplateKind, VerdictKind,
 };

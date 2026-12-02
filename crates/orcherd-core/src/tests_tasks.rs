@@ -54,6 +54,8 @@ fn create_task(store: &mut Store, title: &str, priority: TaskPriority) -> Task {
                 issue_ref: None,
                 parent_id: None,
                 placement: None,
+                budget_minutes: None,
+                budget_tokens: None,
             }),
         )
         .unwrap()
@@ -564,4 +566,123 @@ fn bulletin_list_tracks_seat_cursor_and_archives_without_deleting() {
     };
     assert_eq!(archived_posts.len(), 4);
     assert!(archived_posts.iter().all(|p| p.archived_at.is_some()));
+}
+
+#[test]
+fn budgeted_task_renders_stop_rule_in_inbox_flags_overrun_in_status_and_supports_partial_done() {
+    let (mut store, team_id) = init_store();
+
+    let ReceiptData::Task(task) = store
+        .apply(
+            &seat("super"),
+            RequestEnvelope::new(Op::TaskCreate {
+                title: Some("First slice".to_string()),
+                spec: "Refactor parser cleanly.".to_string(),
+                priority: TaskPriority::P1,
+                deps: vec![],
+                assign: Some("zcode1".to_string()),
+                reviewer: Some("vicesuper".to_string()),
+                issue_ref: None,
+                parent_id: None,
+                placement: None,
+                budget_minutes: Some(15),
+                budget_tokens: Some(40_000),
+            }),
+        )
+        .unwrap()
+        .data
+    else {
+        panic!("expected Task");
+    };
+    assert_eq!(task.budget_minutes, Some(15));
+    assert_eq!(task.budget_tokens, Some(40_000));
+
+    // Assigned inbox brief must include the budget and stop rule with `--outcome partial`.
+    let z1_inbox = store.list_undelivered_inbox(&team_id, "zcode1").unwrap();
+    assert_eq!(z1_inbox.len(), 1);
+    assert!(
+        z1_inbox[0].body.contains("15 min / 40000 tokens")
+            && z1_inbox[0].body.contains("--outcome partial")
+            && z1_inbox[0].body.contains("do not start a new slice"),
+        "expected budget & stop rule in inbox brief, got:\n{}",
+        z1_inbox[0].body
+    );
+
+    // Claiming sets `started_at`. Backdating `started_at` by 25 minutes surfaces an overrun in `status`.
+    store
+        .apply(
+            &seat("zcode1"),
+            RequestEnvelope::new(Op::TaskClaim {
+                task_id: task.task_id.clone(),
+                override_wip: false,
+            }),
+        )
+        .unwrap();
+    store
+        .connection()
+        .execute(
+            "UPDATE tasks SET started_at = '2026-01-01T00:00:00Z' WHERE task_id = ?1",
+            [&task.task_id],
+        )
+        .unwrap();
+
+    let ReceiptData::TeamStatus(proj) = store
+        .apply(&human(), RequestEnvelope::new(Op::Status))
+        .unwrap()
+        .data
+    else {
+        panic!("expected TeamStatus");
+    };
+    assert_eq!(proj.budget_overruns.len(), 1);
+    assert_eq!(proj.budget_overruns[0].task_id, task.task_id);
+    assert_eq!(proj.budget_overruns[0].budget_minutes, 15);
+    assert!(proj.budget_overruns[0].elapsed_minutes > 15);
+
+    // Daemon budget_overrun escalation notifies supervisor once without killing the task.
+    for _ in 0..2 {
+        store
+            .apply(
+                &human(),
+                RequestEnvelope::new(Op::DaemonEscalate {
+                    seat: "zcode1".to_string(),
+                    dispatch_id: Some(task.task_id.clone()),
+                    stop_reason: "budget_overrun".to_string(),
+                    detail: "Exceeded 15m budget".to_string(),
+                }),
+            )
+            .unwrap();
+    }
+    let sup_escalations: Vec<_> = store
+        .list_undelivered_inbox(&team_id, "super")
+        .unwrap()
+        .into_iter()
+        .filter(|i| i.kind == crate::InboxKind::Escalation)
+        .collect();
+    assert_eq!(sup_escalations.len(), 1, "budget overrun should dedup to 1 supervisor notice");
+
+    // Worker stops at budget with `done --outcome partial`: moves task to `blocked` and wakes supervisor.
+    let ReceiptData::DoneResult { task: after_partial, .. } = store
+        .apply(
+            &seat("zcode1"),
+            RequestEnvelope::new(Op::Done {
+                task_id: Some(task.task_id.clone()),
+                result: "Completed lexer split; parser next.".to_string(),
+                branch: Some("orcherd/zcode1".to_string()),
+                commit_sha: Some("abc1234".to_string()),
+                outcome: DoneOutcome::Partial,
+            }),
+        )
+        .unwrap()
+        .data
+    else {
+        panic!("expected DoneResult");
+    };
+    assert_eq!(after_partial.status, TaskStatus::Blocked);
+    let sup_done: Vec<_> = store
+        .list_undelivered_inbox(&team_id, "super")
+        .unwrap()
+        .into_iter()
+        .filter(|i| i.kind == crate::InboxKind::WorkerDone && i.subject.contains("partial"))
+        .collect();
+    assert_eq!(sup_done.len(), 1);
 }

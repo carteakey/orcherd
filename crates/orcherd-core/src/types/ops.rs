@@ -91,6 +91,10 @@ pub enum Op {
         issue_ref: Option<String>,
         parent_id: Option<String>,
         placement: Option<String>,
+        #[serde(default)]
+        budget_minutes: Option<u32>,
+        #[serde(default)]
+        budget_tokens: Option<u64>,
     },
     TaskList {
         status: Option<TaskStatus>,

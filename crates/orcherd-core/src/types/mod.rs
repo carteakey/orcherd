@@ -271,6 +271,12 @@ pub struct Task {
     pub completed_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archived_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_minutes: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<String>,
 }
 
 /// Lifecycle state of a task execution attempt (`dispatches.state`).
@@ -551,11 +557,13 @@ impl_str_enum!(VerdictKind, "verdict",
 pub enum DoneOutcome {
     #[default]
     Succeeded,
+    Partial,
     Failed,
 }
 
 impl_str_enum!(DoneOutcome, "done outcome",
     Succeeded => "succeeded" | "success",
+    Partial => "partial",
     Failed => "failed" | "failure",
 );
 
@@ -572,6 +580,16 @@ pub struct AuditRow {
     pub at: String,
 }
 
+/// Active task whose elapsed time exceeds its configured `budget_minutes` (#4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BudgetOverrun {
+    pub task_id: String,
+    pub title: String,
+    pub seat: Option<String>,
+    pub elapsed_minutes: u64,
+    pub budget_minutes: u32,
+}
+
 /// Live snapshot projection published to `doc.set("orcherd/team/<id>")` and `orcherd status --json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TeamProjection {
@@ -581,6 +599,9 @@ pub struct TeamProjection {
     /// Highest-priority, oldest `ready` task ID on the board, if any (#3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_ready_task: Option<String>,
+    /// Active budgeted tasks currently over their `budget_minutes` (#4).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub budget_overruns: Vec<BudgetOverrun>,
     pub active_dispatches: Vec<Dispatch>,
     pub pending_gates: Vec<Gate>,
     pub unread_counts: BTreeMap<String, usize>,

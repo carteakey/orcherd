@@ -5,7 +5,7 @@ use rusqlite::Connection;
 use crate::error::{Error, Result};
 
 /// Current supported SQLite schema version (`PRAGMA user_version`).
-pub const SCHEMA_VERSION: u32 = 5;
+pub const SCHEMA_VERSION: u32 = 6;
 
 const SCHEMA_V1_DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS teams (
@@ -261,6 +261,12 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             "bulletin_read_seq",
             "INTEGER NOT NULL DEFAULT 0",
         )?;
+    }
+    if found < 6 {
+        // v6: per-task time/token budgets and active start timestamp (#4).
+        add_column_if_missing(conn, "tasks", "budget_minutes", "INTEGER")?;
+        add_column_if_missing(conn, "tasks", "budget_tokens", "INTEGER")?;
+        add_column_if_missing(conn, "tasks", "started_at", "TEXT")?;
     }
     if found < SCHEMA_VERSION {
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;

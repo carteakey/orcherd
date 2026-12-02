@@ -139,6 +139,8 @@ fn task_create(title: &str) -> Op {
         issue_ref: None,
         parent_id: None,
         placement: None,
+        budget_minutes: None,
+        budget_tokens: None,
     }
 }
 

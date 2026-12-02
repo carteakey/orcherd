@@ -33,6 +33,7 @@ pub mod skills;
 pub mod spawn;
 pub mod spawn_replay;
 pub mod stall;
+pub mod task_cmd;
 pub mod tunnel;
 pub mod tunnel_watch;
 pub mod worktree;

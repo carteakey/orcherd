@@ -284,12 +284,22 @@ export default class Orcherd extends View {
 
   taskRow(t, task, seatName) {
     const people = [task.assignee_seat && seatName(task.assignee_seat), task.reviewer_seat && `↳ ${seatName(task.reviewer_seat)}`].filter(Boolean).join("  ");
+    const elapsedMin = task.started_at ? Math.max(0, Math.floor((Date.now() - Date.parse(task.started_at)) / 60000)) : null;
+    const hasMinBudget = typeof task.budget_minutes === "number" && task.budget_minutes > 0;
+    const isActive = ["in_progress", "assigned", "blocked"].includes(task.status);
+    const overBudget = hasMinBudget && isActive && elapsedMin !== null && elapsedMin > task.budget_minutes;
+    const budgetText = hasMinBudget
+      ? (isActive && elapsedMin !== null ? `${elapsedMin}m/${task.budget_minutes}m${overBudget ? " OVER" : ""}` : `${task.budget_minutes}m budget`)
+      : (typeof task.budget_tokens === "number" ? `${task.budget_tokens} tok` : null);
     return v_flex().px(8).py(4).gap(1)
-      .child(div().text_color(t.foreground).truncate().child(task.title))
+      .child(h_flex().gap(6).items_center()
+        .when(task.priority && task.priority !== "P2", (el) => el.child(this.pill(t, task.priority, task.priority === "P0" ? t.blocked : t.working)))
+        .child(div().flex_1().min_w(0).text_color(t.foreground).truncate().child(task.title)))
       .child(h_flex().gap(8).text_size(11).text_color(t.dim)
         .child(div().truncate().child(people || "unassigned"))
         .when(task.deps?.length > 0 && task.status === "pending", (el) => el.child(`${task.deps.length} dep${task.deps.length === 1 ? "" : "s"}`))
         .when(task.review_round > 0, (el) => el.child(`round ${task.review_round}`))
+        .when(Boolean(budgetText), (el) => el.child(div().text_color(overBudget ? t.blocked : t.dim).child(budgetText)))
         .child(div().flex_1())
         .child(since(task.updated_at)));
   }

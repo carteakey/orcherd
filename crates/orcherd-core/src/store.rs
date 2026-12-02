@@ -10,6 +10,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use uuid::Uuid;
 
 use crate::apply::{apply, apply_with_replay};
+use crate::budget::{compute_budget_overruns, render_task_brief};
 use crate::error::{Error, Result};
 use crate::schema;
 use crate::types::{
@@ -224,6 +225,9 @@ pub(crate) fn map_task(row: &Row<'_>) -> rusqlite::Result<Task> {
         updated_at: row.get("updated_at")?,
         completed_at: row.get("completed_at")?,
         archived_at: row.get("archived_at")?,
+        budget_minutes: row.get::<_, Option<i64>>("budget_minutes")?.and_then(|v| u32::try_from(v).ok()),
+        budget_tokens: row.get::<_, Option<i64>>("budget_tokens")?.and_then(|v| u64::try_from(v).ok()),
+        started_at: row.get("started_at")?,
     })
 }
 
@@ -691,12 +695,14 @@ pub(crate) fn build_team_projection(conn: &Connection, team_id: &str) -> Result<
         .iter()
         .find(|t| t.status == TaskStatus::Ready)
         .map(|t| t.task_id.clone());
+    let budget_overruns = compute_budget_overruns(&tasks, &active_dispatches, Utc::now());
 
     Ok(TeamProjection {
         team,
         seats,
         tasks,
         next_ready_task,
+        budget_overruns,
         active_dispatches,
         pending_gates,
         unread_counts,
@@ -870,6 +876,7 @@ pub(crate) fn unblock_ready_dag_tasks(
                 params![now, task.task_id],
             )?;
             if let Some(assignee) = task.assignee_seat.as_deref() {
+                let brief = render_task_brief(&task.spec, task.budget_minutes, task.budget_tokens);
                 write_inbox(
                     conn,
                     team_id,
@@ -878,7 +885,7 @@ pub(crate) fn unblock_ready_dag_tasks(
                     InboxKind::Assigned,
                     &task.task_id,
                     &task.title,
-                    &task.spec,
+                    &brief,
                     now,
                 )?;
             }

@@ -52,6 +52,8 @@ fn task_in_review(store: &mut Store) -> Task {
                 issue_ref: None,
                 parent_id: None,
                 placement: None,
+                budget_minutes: None,
+                budget_tokens: None,
             }),
         )
         .unwrap();
@@ -536,6 +538,8 @@ fn replayed_done_and_verdict_with_same_request_id_return_original_receipt() {
                 issue_ref: None,
                 parent_id: None,
                 placement: None,
+                budget_minutes: None,
+                budget_tokens: None,
             }),
         )
         .unwrap()
@@ -612,6 +616,8 @@ fn done_enforces_reviewer_blindness_and_records_assignee_on_unassigned_task() {
                 issue_ref: None,
                 parent_id: None,
                 placement: None,
+                budget_minutes: None,
+                budget_tokens: None,
             }),
         )
         .unwrap()
@@ -774,6 +780,8 @@ fn task_assign_skips_inbox_while_pending_and_assign_spawn_refuse_finished_tasks(
                 issue_ref: None,
                 parent_id: None,
                 placement: None,
+                budget_minutes: None,
+                budget_tokens: None,
             }),
         )
         .unwrap()
@@ -794,6 +802,8 @@ fn task_assign_skips_inbox_while_pending_and_assign_spawn_refuse_finished_tasks(
                 issue_ref: None,
                 parent_id: None,
                 placement: None,
+                budget_minutes: None,
+                budget_tokens: None,
             }),
         )
         .unwrap()
