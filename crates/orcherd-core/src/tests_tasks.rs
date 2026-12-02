@@ -250,7 +250,17 @@ fn per_seat_wip_limit_blocks_second_active_task_and_audits_supervisor_override()
         override_row.detail_json
     );
 
-    // Once zcode1 hands in t1 and t2 (moving them to `review`), zcode1 can claim t3 cleanly.
+    // Once zcode1 reads its inbox and hands in t1 and t2 (moving them to `review`), zcode1 can claim t3 cleanly.
+    store
+        .apply(
+            &seat("zcode1"),
+            RequestEnvelope::new(Op::InboxRead {
+                peek: false,
+                seat: None,
+                limit: None,
+            }),
+        )
+        .unwrap();
     for tid in [&t1.task_id, &t2.task_id] {
         store
             .apply(
@@ -261,6 +271,7 @@ fn per_seat_wip_limit_blocks_second_active_task_and_audits_supervisor_override()
                     branch: None,
                     commit_sha: None,
                     outcome: DoneOutcome::Succeeded,
+                    force: false,
                 }),
             )
             .unwrap();
@@ -672,6 +683,7 @@ fn budgeted_task_renders_stop_rule_in_inbox_flags_overrun_in_status_and_supports
                 branch: Some("orcherd/zcode1".to_string()),
                 commit_sha: Some("abc1234".to_string()),
                 outcome: DoneOutcome::Partial,
+                force: false,
             }),
         )
         .unwrap()
@@ -687,4 +699,230 @@ fn budgeted_task_renders_stop_rule_in_inbox_flags_overrun_in_status_and_supports
         .filter(|i| i.kind == crate::InboxKind::WorkerDone && i.subject.contains("partial"))
         .collect();
     assert_eq!(sup_done.len(), 1);
+}
+
+#[test]
+fn done_refuses_when_caller_has_unread_supervisor_messages_unless_forced() {
+    let (mut store, _team_id) = init_store();
+    let task = create_task(&mut store, "Cut A", TaskPriority::P1);
+    store
+        .apply(
+            &seat("zcode1"),
+            RequestEnvelope::new(Op::TaskClaim {
+                task_id: task.task_id.clone(),
+                override_wip: false,
+            }),
+        )
+        .unwrap();
+
+    // Supervisor sends a follow-up instruction to `zcode1` mid-task.
+    store
+        .apply(
+            &seat("super"),
+            RequestEnvelope::new(Op::Send {
+                to: "zcode1".to_string(),
+                subject: "Hold up".to_string(),
+                body: "Adjust the opening timing before submitting.".to_string(),
+            }),
+        )
+        .unwrap();
+
+    // `done` without `--force` is refused while the supervisor message is unread.
+    let err = store
+        .apply(
+            &seat("zcode1"),
+            RequestEnvelope::new(Op::Done {
+                task_id: Some(task.task_id.clone()),
+                result: "Stale build".to_string(),
+                branch: None,
+                commit_sha: None,
+                outcome: DoneOutcome::Succeeded,
+                force: false,
+            }),
+        )
+        .unwrap_err();
+    let msg = err.to_string();
+    assert!(
+        msg.contains("1 unread message(s) from super")
+            && msg.contains("orcherd inbox")
+            && msg.contains("--force"),
+        "{msg}"
+    );
+
+    // Reading inbox clears the guard so `done` succeeds cleanly.
+    store
+        .apply(
+            &seat("zcode1"),
+            RequestEnvelope::new(Op::InboxRead {
+                peek: false,
+                seat: None,
+                limit: None,
+            }),
+        )
+        .unwrap();
+    let ReceiptData::DoneResult { task: done_task, .. } = store
+        .apply(
+            &seat("zcode1"),
+            RequestEnvelope::new(Op::Done {
+                task_id: Some(task.task_id.clone()),
+                result: "Updated build".to_string(),
+                branch: None,
+                commit_sha: None,
+                outcome: DoneOutcome::Succeeded,
+                force: false,
+            }),
+        )
+        .unwrap()
+        .data
+    else {
+        panic!("expected DoneResult");
+    };
+    assert_eq!(done_task.status, TaskStatus::Review);
+
+    // Another unread message can be intentionally bypassed with `--force`.
+    let t2 = create_task(&mut store, "Cut B", TaskPriority::P1);
+    store
+        .apply(
+            &seat("zcode1"),
+            RequestEnvelope::new(Op::TaskClaim {
+                task_id: t2.task_id.clone(),
+                override_wip: false,
+            }),
+        )
+        .unwrap();
+    store
+        .apply(
+            &human(),
+            RequestEnvelope::new(Op::Send {
+                to: "zcode1".to_string(),
+                subject: "FYI".to_string(),
+                body: "Non-blocking note".to_string(),
+            }),
+        )
+        .unwrap();
+    let ReceiptData::DoneResult { task: forced, .. } = store
+        .apply(
+            &seat("zcode1"),
+            RequestEnvelope::new(Op::Done {
+                task_id: Some(t2.task_id),
+                result: "Forced submit".to_string(),
+                branch: None,
+                commit_sha: None,
+                outcome: DoneOutcome::Succeeded,
+                force: true,
+            }),
+        )
+        .unwrap()
+        .data
+    else {
+        panic!("expected DoneResult");
+    };
+    assert_eq!(forced.status, TaskStatus::Review);
+}
+
+#[test]
+fn fix_verdict_then_freeze_and_unfreeze_keeps_task_in_progress_and_refuses_stale_pass() {
+    use crate::VerdictKind;
+
+    let (mut store, team_id) = init_store();
+    let task = create_task(&mut store, "S7 #6", TaskPriority::P0);
+    store
+        .apply(
+            &seat("zcode1"),
+            RequestEnvelope::new(Op::TaskClaim {
+                task_id: task.task_id.clone(),
+                override_wip: false,
+            }),
+        )
+        .unwrap();
+
+    // Two review FIX rounds move the task back to `in_progress` with review_round = 2.
+    for round in 1..=2 {
+        store
+            .apply(
+                &seat("zcode1"),
+                RequestEnvelope::new(Op::Done {
+                    task_id: Some(task.task_id.clone()),
+                    result: format!("Attempt {round}"),
+                    branch: None,
+                    commit_sha: None,
+                    outcome: DoneOutcome::Succeeded,
+                    force: false,
+                }),
+            )
+            .unwrap();
+        store
+            .apply(
+                &seat("vicesuper"),
+                RequestEnvelope::new(Op::Verdict {
+                    task_id: task.task_id.clone(),
+                    verdict: VerdictKind::Fix,
+                    body: format!("Fix round {round}"),
+                }),
+            )
+            .unwrap();
+    }
+
+    // Accidental freeze + unfreeze mid-FIX-round must NEVER transition the task to `completed`.
+    store
+        .apply(
+            &seat("super"),
+            RequestEnvelope::new(Op::Freeze {
+                reason: "accidental freeze".to_string(),
+            }),
+        )
+        .unwrap();
+    store
+        .apply(&seat("super"), RequestEnvelope::new(Op::Unfreeze))
+        .unwrap();
+
+    let ReceiptData::Task(after_unfreeze) = store
+        .apply(
+            &human(),
+            RequestEnvelope::new(Op::TaskShow {
+                task_id: task.task_id.clone(),
+            }),
+        )
+        .unwrap()
+        .data
+    else {
+        panic!("expected Task");
+    };
+    assert_eq!(after_unfreeze.status, TaskStatus::InProgress);
+    assert_eq!(after_unfreeze.review_round, 2);
+    assert!(!after_unfreeze.passed_verdict);
+
+    // Assignee has an unread unfreeze notice so the daemon re-rings it.
+    let z1_unread = store.list_undelivered_inbox(&team_id, "zcode1").unwrap();
+    assert!(
+        z1_unread.iter().any(|i| i.subject.contains("unfrozen")),
+        "expected unfreeze notice to re-ring assignee: {z1_unread:?}"
+    );
+
+    // A stale/premature `verdict pass` before a fresh `done` MUST be refused.
+    let err = store
+        .apply(
+            &seat("vicesuper"),
+            RequestEnvelope::new(Op::Verdict {
+                task_id: task.task_id.clone(),
+                verdict: VerdictKind::Pass,
+                body: "Stale pass".to_string(),
+            }),
+        )
+        .unwrap_err();
+    assert!(err.to_string().contains("expected `review`"), "{err}");
+
+    let ReceiptData::Task(still_in_progress) = store
+        .apply(
+            &human(),
+            RequestEnvelope::new(Op::TaskShow {
+                task_id: task.task_id,
+            }),
+        )
+        .unwrap()
+        .data
+    else {
+        panic!("expected Task");
+    };
+    assert_eq!(still_in_progress.status, TaskStatus::InProgress);
 }

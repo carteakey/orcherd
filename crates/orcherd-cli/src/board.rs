@@ -408,6 +408,7 @@ pub fn handle_done(args: &[String], global: &GlobalFlags) -> Result<i32, String>
     let mut branch = None;
     let mut commit_sha = None;
     let mut outcome = DoneOutcome::Succeeded;
+    let mut force = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -436,6 +437,7 @@ pub fn handle_done(args: &[String], global: &GlobalFlags) -> Result<i32, String>
                 outcome =
                     DoneOutcome::from_str(req_val(args, i, "--outcome")?).map_err(|e| e.to_string())?;
             }
+            "--force" => force = true,
             val if !val.starts_with('-') && task_id.is_none() => {
                 task_id = Some(val.to_owned());
             }
@@ -451,6 +453,7 @@ pub fn handle_done(args: &[String], global: &GlobalFlags) -> Result<i32, String>
             branch,
             commit_sha,
             outcome,
+            force,
         },
         global,
     )

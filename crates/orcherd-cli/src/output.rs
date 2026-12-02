@@ -447,7 +447,7 @@ Usage: orcherd reply <gate_id|item_id> --body-file <path> [--json]
         "done" | "worker-done" => "\
 orcherd done — Settle an active task and trigger blind review or DAG unblocking
 
-Usage: orcherd done [<task_id>] --result-file <path> [--branch <name>] [--commit <sha>] [--outcome <succeeded|partial|failed>] [--json]
+Usage: orcherd done [<task_id>] --result-file <path> [--branch <name>] [--commit <sha>] [--outcome <succeeded|partial|failed>] [--force] [--json]
 ",
         "verdict" => "\
 orcherd verdict — Record a blind reviewer verdict (pass, fix, or escalate)

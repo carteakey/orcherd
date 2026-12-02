@@ -250,6 +250,7 @@ fn reviewer_blindness_invariant_enforced_across_ops() {
                 branch: Some("feat/p1".to_string()),
                 commit_sha: Some("abc1234".to_string()),
                 outcome: DoneOutcome::Succeeded,
+                force: false,
             }),
         )
         .expect("done");
@@ -307,6 +308,7 @@ fn dag_auto_unblocking_on_done_and_verdict_pass() {
                 branch: None,
                 commit_sha: None,
                 outcome: DoneOutcome::Succeeded,
+                force: false,
             }),
         )
         .expect("done A")
@@ -325,6 +327,7 @@ fn dag_auto_unblocking_on_done_and_verdict_pass() {
                 branch: None,
                 commit_sha: None,
                 outcome: DoneOutcome::Succeeded,
+                force: false,
             }),
         )
         .expect("done B");
@@ -378,6 +381,7 @@ fn three_round_fix_auto_escalation() {
                     branch: None,
                     commit_sha: None,
                     outcome: DoneOutcome::Succeeded,
+                    force: false,
                 }),
             )
             .expect("done");
@@ -411,6 +415,7 @@ fn three_round_fix_auto_escalation() {
                 branch: None,
                 commit_sha: None,
                 outcome: DoneOutcome::Succeeded,
+                force: false,
             }),
         )
         .expect("done 3");
@@ -669,12 +674,24 @@ fn warm_seat_reuse_ask_reply_bulletin_findings_and_doorbell() {
     store
         .apply(
             &seat_actor("zcode1"),
+            RequestEnvelope::new(Op::InboxRead {
+                peek: false,
+                seat: None,
+                limit: None,
+            }),
+        )
+        .expect("read reply and mention before done");
+
+    store
+        .apply(
+            &seat_actor("zcode1"),
             RequestEnvelope::new(Op::Done {
                 task_id: None,
                 result: "Done task 1".to_string(),
                 branch: None,
                 commit_sha: None,
                 outcome: DoneOutcome::Succeeded,
+                force: false,
             }),
         )
         .expect("done 1");

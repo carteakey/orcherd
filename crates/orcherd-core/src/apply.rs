@@ -298,7 +298,7 @@ fn exec_team_op(conn: &Connection, team_id: &str, actor: &Actor, now: &str, op: 
         }
         Op::Ask { task_id, question, body } => exec_ask(conn, team_id, actor, now, task_id.as_deref(), &question, body.as_deref()),
         Op::Reply { target_id, body } => exec_reply(conn, team_id, actor, now, &target_id, &body),
-        Op::Done { task_id, result, branch, commit_sha, outcome } => exec_done(conn, team_id, actor, now, task_id.as_deref(), &result, branch.as_deref(), commit_sha.as_deref(), outcome),
+        Op::Done { task_id, result, branch, commit_sha, outcome, force } => exec_done(conn, team_id, actor, now, task_id.as_deref(), &result, branch.as_deref(), commit_sha.as_deref(), outcome, force),
         Op::Verdict { task_id, verdict, body } => exec_verdict(conn, team_id, actor, now, &task_id, verdict, &body),
         Op::GateList { status } => Ok(OpOutcome::simple(team_id, None, ReceiptData::Gates(list_gates(conn, team_id, status)?))),
         Op::BulletinPost { subject, body, mentions, reply_to, kind } => exec_bulletin_post(conn, team_id, actor, now, subject.as_deref(), &body, &mentions, reply_to.as_deref(), kind.unwrap_or_default()),
@@ -573,6 +573,7 @@ fn exec_done(
     branch: Option<&str>,
     commit_sha: Option<&str>,
     outcome: DoneOutcome,
+    force: bool,
 ) -> Result<OpOutcome> {
     let task = if let Some(tref) = task_ref {
         resolve_task(conn, team_id, tref)?
@@ -585,18 +586,57 @@ fn exec_done(
         check_reviewer_blindness(conn, team_id, actor.actor_name(), rev)?;
     }
 
-    let settled_dispatch = if let Ok(seat) = resolve_seat(conn, team_id, actor.actor_name()) {
-        if let Some(disp) = find_active_dispatch_for_seat(conn, team_id, &seat.seat_id, Some(&task.task_id))? {
-            let (new_state, new_stage) = match outcome {
-                DoneOutcome::Succeeded => (DispatchState::SettledSucceeded, "completed"),
-                DoneOutcome::Partial => (DispatchState::SettledSucceeded, "partial"),
-                DoneOutcome::Failed => (DispatchState::SettledFailed, "failed"),
-            };
-            conn.execute("UPDATE dispatches SET state = ?1, stage = ?2, settled_at = ?3, updated_at = ?3 WHERE dispatch_id = ?4", params![new_state.as_str(), new_stage, now, disp.dispatch_id])?;
-            Some(resolve_dispatch(conn, team_id, &disp.dispatch_id)?)
-        } else {
-            None
+    let caller_seat = resolve_seat(conn, team_id, actor.actor_name()).ok();
+    let active_dispatch = if let Some(ref seat) = caller_seat {
+        find_active_dispatch_for_seat(conn, team_id, &seat.seat_id, Some(&task.task_id))?
+    } else {
+        None
+    };
+
+    // Refuse `done` when the calling seat has unread supervisor/human messages unless `--force` (#17).
+    if !force && let Actor::Seat { ref seat_name, .. } = *actor {
+        let clean_caller = seat_name.trim().trim_start_matches('@');
+        let active_disp_id = active_dispatch.as_ref().map(|d| d.dispatch_id.as_str());
+        let mut stmt = conn.prepare(
+            "SELECT i.from_seat FROM inbox i \
+             WHERE i.team_id = ?1 \
+               AND i.to_seat = ?2 \
+               AND i.read_at IS NULL \
+               AND i.from_seat != ?2 \
+               AND (i.from_seat = 'human' OR EXISTS (\
+                   SELECT 1 FROM seats s WHERE s.team_id = i.team_id AND s.name = i.from_seat AND s.role = 'supervisor'\
+               )) \
+               AND NOT (i.kind = 'assigned' AND i.ref_id = ?3) \
+               AND NOT (i.kind = 'dispatch' AND ?4 IS NOT NULL AND i.ref_id = ?4) \
+             ORDER BY i.seq ASC",
+        )?;
+        let senders: Vec<String> = stmt
+            .query_map(params![team_id, clean_caller, task.task_id, active_disp_id], |row| row.get(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        if !senders.is_empty() {
+            let mut uniq: Vec<String> = Vec::new();
+            for s in &senders {
+                if !uniq.contains(s) {
+                    uniq.push(s.clone());
+                }
+            }
+            return Err(Error::validation(format!(
+                "cannot complete task '{}': {} unread message(s) from {} — run `orcherd inbox` first, or pass `--force`",
+                task.task_id,
+                senders.len(),
+                uniq.join(", ")
+            )));
         }
+    }
+
+    let settled_dispatch = if let Some(disp) = active_dispatch {
+        let (new_state, new_stage) = match outcome {
+            DoneOutcome::Succeeded => (DispatchState::SettledSucceeded, "completed"),
+            DoneOutcome::Partial => (DispatchState::SettledSucceeded, "partial"),
+            DoneOutcome::Failed => (DispatchState::SettledFailed, "failed"),
+        };
+        conn.execute("UPDATE dispatches SET state = ?1, stage = ?2, settled_at = ?3, updated_at = ?3 WHERE dispatch_id = ?4", params![new_state.as_str(), new_stage, now, disp.dispatch_id])?;
+        Some(resolve_dispatch(conn, team_id, &disp.dispatch_id)?)
     } else {
         None
     };
@@ -641,6 +681,12 @@ fn exec_done(
 fn exec_verdict(conn: &Connection, team_id: &str, actor: &Actor, now: &str, task_ref: &str, verdict: VerdictKind, body: &str) -> Result<OpOutcome> {
     let task = resolve_task(conn, team_id, task_ref)?;
     refuse_if_finished(&task, "verdict")?;
+    if matches!(verdict, VerdictKind::Pass | VerdictKind::Fix) && task.status != crate::types::TaskStatus::Review {
+        return Err(Error::validation(format!(
+            "cannot record `{verdict}` verdict on task '{}': status is {} (expected `review`); wait for the assignee to submit a fresh `orcherd done` first",
+            task.task_id, task.status
+        )));
+    }
     if let Some(assignee) = task.assignee_seat.as_deref() {
         check_reviewer_blindness(conn, team_id, assignee, actor.actor_name())?;
         if let Some(rev) = task.reviewer_seat.as_deref() {
@@ -669,14 +715,14 @@ fn exec_verdict(conn: &Connection, team_id: &str, actor: &Actor, now: &str, task
             let new_round = task.review_round + 1;
             if new_round >= 3 {
                 escalated = true;
-                conn.execute("UPDATE tasks SET status = 'blocked', review_round = ?1, updated_at = ?2 WHERE task_id = ?3", params![new_round, now, task.task_id])?;
+                conn.execute("UPDATE tasks SET status = 'blocked', passed_verdict = 0, review_round = ?1, updated_at = ?2 WHERE task_id = ?3", params![new_round, now, task.task_id])?;
                 let question = format!("Task '{}' reached {} review fix rounds; auto-escalated to supervisor", task.title, new_round);
                 let payload = json!({ "review_round": new_round, "body": body }).to_string();
                 let gate = write_gate(conn, team_id, Some(&task.task_id), None, GateKind::Escalation, actor.actor_name(), &supervisor, &question, &payload, now)?;
                 write_inbox(conn, team_id, &supervisor, actor.actor_name(), InboxKind::Escalation, &task.task_id, &format!("Auto-escalation (fix round {new_round}): {}", task.title), body, now)?;
                 created_gate = Some(gate);
             } else {
-                conn.execute("UPDATE tasks SET status = 'in_progress', review_round = ?1, updated_at = ?2 WHERE task_id = ?3", params![new_round, now, task.task_id])?;
+                conn.execute("UPDATE tasks SET status = 'in_progress', passed_verdict = 0, review_round = ?1, updated_at = ?2 WHERE task_id = ?3", params![new_round, now, task.task_id])?;
                 let recipient = task.assignee_seat.as_deref().unwrap_or(supervisor.as_str());
                 let subject = format!("Verdict FIX (round {new_round}): {}", task.title);
                 write_inbox(conn, team_id, recipient, actor.actor_name(), InboxKind::Verdict, &task.task_id, &subject, body, now)?;

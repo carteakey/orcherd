@@ -175,6 +175,8 @@ pub enum Op {
         commit_sha: Option<String>,
         #[serde(default)]
         outcome: DoneOutcome,
+        #[serde(default)]
+        force: bool,
     },
     Verdict {
         task_id: String,

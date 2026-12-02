@@ -67,12 +67,23 @@ fn hand_in(store: &mut Store, task_id: &str) {
     store
         .apply(
             &seat("zcode1"),
+            RequestEnvelope::new(Op::InboxRead {
+                peek: false,
+                seat: None,
+                limit: None,
+            }),
+        )
+        .unwrap();
+    store
+        .apply(
+            &seat("zcode1"),
             RequestEnvelope::new(Op::Done {
                 task_id: Some(task_id.to_string()),
                 result: "done".to_string(),
                 branch: None,
                 commit_sha: None,
                 outcome: DoneOutcome::Succeeded,
+                force: false,
             }),
         )
         .unwrap();
@@ -424,6 +435,7 @@ fn done_verdict_and_ask_refuse_finished_tasks_without_mutating_state() {
                 branch: None,
                 commit_sha: None,
                 outcome: DoneOutcome::Succeeded,
+                force: false,
             }),
         )
         .unwrap_err();
@@ -506,6 +518,7 @@ fn done_verdict_and_ask_refuse_finished_tasks_without_mutating_state() {
                     branch: None,
                     commit_sha: None,
                     outcome: DoneOutcome::Succeeded,
+                    force: false,
                 }),
             )
             .unwrap_err();
@@ -556,6 +569,7 @@ fn replayed_done_and_verdict_with_same_request_id_return_original_receipt() {
         branch: None,
         commit_sha: None,
         outcome: DoneOutcome::Succeeded,
+        force: false,
     };
     let first = store
         .apply(&seat("zcode1"), RequestEnvelope::new(done_op.clone()).with_request_id("req-done-1"))
@@ -640,6 +654,7 @@ fn done_enforces_reviewer_blindness_and_records_assignee_on_unassigned_task() {
                 branch: None,
                 commit_sha: None,
                 outcome: DoneOutcome::Succeeded,
+                force: false,
             }),
         )
         .unwrap_err();
@@ -655,6 +670,7 @@ fn done_enforces_reviewer_blindness_and_records_assignee_on_unassigned_task() {
                 branch: None,
                 commit_sha: None,
                 outcome: DoneOutcome::Succeeded,
+                force: false,
             }),
         )
         .unwrap()
