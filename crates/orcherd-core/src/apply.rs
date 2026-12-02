@@ -31,7 +31,7 @@ use supervise::{
     clear_seat_address_if_bound, exec_freeze, exec_seat_brief, exec_task_reopen,
     refuse_if_finished, refuse_if_frozen,
 };
-use tasks::{exec_task_assign, exec_task_claim, exec_task_create, exec_task_update};
+use tasks::{exec_task_assign, exec_task_claim, exec_task_create, exec_task_land, exec_task_update};
 
 struct OpOutcome {
     team_id: String,
@@ -77,7 +77,7 @@ pub fn apply_with_replay(store: &mut Store, actor: &Actor, envelope: RequestEnve
     });
     let payload_hash = if let Some(ref key) = receipt_key {
         match lookup_receipt(&tx, key, &envelope.op)? {
-            ReceiptLookup::Replay(cached) => return Ok((cached, true)),
+            ReceiptLookup::Replay(cached) => return Ok((*cached, true)),
             ReceiptLookup::Fresh(hash) => Some(hash),
         }
     } else {
@@ -320,6 +320,7 @@ fn exec_team_op(conn: &Connection, team_id: &str, actor: &Actor, now: &str, op: 
         Op::Unfreeze => exec_freeze(conn, team_id, actor, now, None),
         Op::SeatBrief { seat, brief } => exec_seat_brief(conn, team_id, actor, now, &seat, &brief),
         Op::TaskReopen { task, spec } => exec_task_reopen(conn, team_id, actor, now, &task, &spec),
+        Op::TaskLand { task_id, commit_sha, base_branch, pushed, gates } => exec_task_land(conn, team_id, actor, now, &task_id, &commit_sha, &base_branch, pushed, gates),
         Op::DaemonRecordDoorbell { seat, rung_through_seq, outcome } => exec_daemon_record_doorbell(conn, team_id, now, &seat, rung_through_seq, outcome),
         Op::DaemonEscalate { seat, dispatch_id, stop_reason, detail } => exec_daemon_escalate(conn, team_id, now, &seat, dispatch_id.as_deref(), &stop_reason, &detail),
     }
@@ -660,7 +661,7 @@ fn exec_verdict(conn: &Connection, team_id: &str, actor: &Actor, now: &str, task
 
     match verdict {
         VerdictKind::Pass => {
-            conn.execute("UPDATE tasks SET status = 'completed', completed_at = ?1, updated_at = ?1 WHERE task_id = ?2", params![now, task.task_id])?;
+            conn.execute("UPDATE tasks SET status = 'completed', passed_verdict = 1, completed_at = ?1, updated_at = ?1 WHERE task_id = ?2", params![now, task.task_id])?;
             unblocked_task_ids = unblock_ready_dag_tasks(conn, team_id, actor, now)?;
             write_inbox(conn, team_id, &supervisor, actor.actor_name(), InboxKind::Verdict, &task.task_id, &format!("Verdict PASS: {}", task.title), body, now)?;
         }

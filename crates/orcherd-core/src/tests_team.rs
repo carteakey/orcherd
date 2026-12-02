@@ -141,6 +141,7 @@ fn task_create(title: &str) -> Op {
         placement: None,
         budget_minutes: None,
         budget_tokens: None,
+        gates: vec![],
     }
 }
 

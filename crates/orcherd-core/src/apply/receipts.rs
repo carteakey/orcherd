@@ -15,7 +15,7 @@ pub(super) struct ReceiptKey<'a> {
 }
 
 pub(super) enum ReceiptLookup {
-    Replay(Receipt),
+    Replay(Box<Receipt>),
     Fresh(String),
 }
 
@@ -40,7 +40,7 @@ pub(super) fn lookup_receipt(
         // Also accept v2 op-only hashes on rows migrated to v3, since the primary key
         // lookup already isolates receipts by `team_id`.
         if stored_hash == hash || stored_hash == sha256_hex(&op_bytes) {
-            return Ok(ReceiptLookup::Replay(serde_json::from_str(&stored_json)?));
+            return Ok(ReceiptLookup::Replay(Box::new(serde_json::from_str(&stored_json)?)));
         }
         return Err(Error::RequestConflict {
             request_id: key.request_id.to_string(),

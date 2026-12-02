@@ -277,6 +277,21 @@ pub struct Task {
     pub budget_tokens: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gates: Vec<String>,
+    #[serde(default)]
+    pub passed_verdict: bool,
+}
+
+/// Outcome of a single verification gate command run by `orcherd land` (#5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GateRun {
+    pub command: String,
+    pub passed: bool,
+    pub exit_code: i32,
+    pub duration_ms: u64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub output: String,
 }
 
 /// Lifecycle state of a task execution attempt (`dispatches.state`).

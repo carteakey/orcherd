@@ -622,6 +622,7 @@ keepalive_minutes = 0
                     placement: None,
                     budget_minutes: None,
                     budget_tokens: None,
+                    gates: vec![],
                 })
                 .with_team(&team_id),
             )

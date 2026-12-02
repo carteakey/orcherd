@@ -41,6 +41,7 @@ Seats & Dispatches:
 
 Task Board & DAGs:
   task        Manage tasks (create | list | show | assign | claim | update | reopen | archive)
+  land        Gate, rebase, fast-forward main & push, complete task, and post bulletin (<task_id> --sha <commit>)
 
 Turn Outcomes & Gates:
   inbox       Read unread assignments, mentions, questions, and verdicts (--peek)
@@ -121,6 +122,7 @@ pub fn run_from_args(raw_args: Vec<String>) -> Result<i32, CliError> {
         "spawn" | "worker-start" => spawn::handle_spawn(rest, &global),
         "seat" => handle_seat(rest, &global),
         "task" => handle_task(rest, &global),
+        "land" => crate::land::handle_land(rest, &global),
         "inbox" | "check" => handle_inbox(rest, &global),
         "send" => handle_send(rest, &global),
         "ask" => handle_ask(rest, &global),
@@ -214,6 +216,7 @@ fn option_takes_value(flag: &str, preceding: &[String]) -> bool {
             | "--after"
             | "--agent"
             | "--assign"
+            | "--base"
             | "--base-branch"
             | "--before"
             | "--body"
@@ -256,6 +259,7 @@ fn option_takes_value(flag: &str, preceding: &[String]) -> bool {
             | "--reason-file"
             | "--ref"
             | "--reference"
+            | "--remote"
             | "--remote-socket"
             | "--reply-to"
             | "--resolution"
@@ -265,6 +269,7 @@ fn option_takes_value(flag: &str, preceding: &[String]) -> bool {
             | "--reviewer"
             | "--role"
             | "--seat"
+            | "--sha"
             | "--spec"
             | "--spec-file"
             | "--ssh-arg"

@@ -13,7 +13,7 @@ use crate::store::{
     unblock_ready_dag_tasks, write_inbox,
 };
 use crate::types::{
-    Actor, DEFAULT_SEAT_WIP_LIMIT, InboxKind, Op, ReceiptData, TaskPriority, TaskStatus,
+    Actor, DEFAULT_SEAT_WIP_LIMIT, GateRun, InboxKind, Op, ReceiptData, TaskPriority, TaskStatus,
 };
 
 /// Enforces the per-seat WIP limit (`DEFAULT_SEAT_WIP_LIMIT`).
@@ -70,6 +70,7 @@ pub(super) fn exec_task_create(
         placement,
         budget_minutes,
         budget_tokens,
+        gates,
     } = op
     else {
         return Err(Error::validation("expected TaskCreate"));
@@ -121,9 +122,15 @@ pub(super) fn exec_task_create(
         .filter(|t| !t.is_empty())
         .map_or_else(|| derive_title(&spec), str::to_string);
     let deps_json = serde_json::to_string(&canonical_deps)?;
+    let clean_gates: Vec<String> = gates
+        .into_iter()
+        .map(|g| g.trim().to_string())
+        .filter(|g| !g.is_empty())
+        .collect();
+    let gates_json = serde_json::to_string(&clean_gates)?;
 
     conn.execute(
-        "INSERT INTO tasks (task_id, team_id, parent_id, title, spec, placement, priority, status, deps, assignee_seat, reviewer_seat, review_round, issue_ref, budget_minutes, budget_tokens, created_by, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0, ?12, ?13, ?14, ?15, ?16, ?16)",
+        "INSERT INTO tasks (task_id, team_id, parent_id, title, spec, placement, priority, status, deps, assignee_seat, reviewer_seat, review_round, issue_ref, budget_minutes, budget_tokens, gates, created_by, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0, ?12, ?13, ?14, ?15, ?16, ?17, ?17)",
         params![
             task_id,
             team_id,
@@ -139,6 +146,7 @@ pub(super) fn exec_task_create(
             issue_ref,
             budget_minutes.map(i64::from),
             budget_tokens.and_then(|v| i64::try_from(v).ok()),
+            gates_json,
             actor.actor_name(),
             now
         ],
@@ -349,4 +357,106 @@ pub(super) fn exec_task_update(
         Some(updated.task_id.clone()),
         ReceiptData::Task(Box::new(updated)),
     ))
+}
+
+/// Completes a landed task, records gate results and commit SHA, unblocks dependent DAG tasks,
+/// and posts one bulletin entry (`orcherd land`, #5). Supervisor or human only.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn exec_task_land(
+    conn: &Connection,
+    team_id: &str,
+    actor: &Actor,
+    now: &str,
+    task_ref: &str,
+    commit_sha: &str,
+    base_branch: &str,
+    pushed: bool,
+    gates: Vec<GateRun>,
+) -> Result<OpOutcome> {
+    require_supervisor(conn, team_id, actor, "land a task")?;
+    let task = resolve_task(conn, team_id, task_ref)?;
+    if matches!(task.status, TaskStatus::Failed | TaskStatus::Cancelled) {
+        return Err(Error::validation(format!(
+            "cannot land task '{}': status is {}",
+            task.task_id, task.status
+        )));
+    }
+    if let Some(reviewer) = task.reviewer_seat.as_deref()
+        && !task.passed_verdict
+    {
+        return Err(Error::validation(format!(
+            "task '{}' requires a passing verdict from reviewer '{}' before landing",
+            task.task_id, reviewer
+        )));
+    }
+    if let Some(failed_gate) = gates.iter().find(|g| !g.passed) {
+        return Err(Error::validation(format!(
+            "cannot land task '{}': gate `{}` failed (exit {})",
+            task.task_id, failed_gate.command, failed_gate.exit_code
+        )));
+    }
+
+    let short_sha: String = commit_sha.chars().take(12).collect();
+    let gate_summary = if gates.is_empty() {
+        "gates: none configured".to_string()
+    } else {
+        gates
+            .iter()
+            .map(|g| format!("- PASS `{}` ({}ms)", g.command, g.duration_ms))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let land_note = format!(
+        "Landed `{short_sha}` onto `{base_branch}` (pushed={pushed}).\n{gate_summary}"
+    );
+    let merged_result = match task.result.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(prev) => format!("{prev}\n\n{land_note}"),
+        None => land_note.clone(),
+    };
+
+    conn.execute(
+        "UPDATE tasks SET status = 'completed', commit_sha = ?1, branch = ?2, result = ?3, completed_at = COALESCE(completed_at, ?4), updated_at = ?4 WHERE task_id = ?5",
+        params![commit_sha, base_branch, merged_result, now, task.task_id],
+    )?;
+    conn.execute(
+        "UPDATE dispatches SET state = 'settled_succeeded', stage = 'landed', settled_at = COALESCE(settled_at, ?1), updated_at = ?1 WHERE team_id = ?2 AND task_id = ?3 AND state IN ('starting', 'ready', 'working')",
+        params![now, team_id, task.task_id],
+    )?;
+
+    let unblocked_task_ids = unblock_ready_dag_tasks(conn, team_id, actor, now)?;
+
+    let post_id = new_id("post");
+    let subject = format!("Landed {}: {} ({short_sha})", task.task_id, task.title);
+    let body = format!(
+        "Task: {} ({})\nCommit: `{commit_sha}`\nBranch: `{base_branch}` (pushed={pushed})\n\nGates:\n{gate_summary}",
+        task.task_id, task.title
+    );
+    conn.execute(
+        "INSERT INTO bulletin (post_id, team_id, author_seat, kind, subject, body, mentions_json, created_at) VALUES (?1, ?2, ?3, 'authorized', ?4, ?5, '[]', ?6)",
+        params![post_id, team_id, actor.actor_name(), subject, body, now],
+    )?;
+
+    let updated = resolve_task(conn, team_id, &task.task_id)?;
+    let mut outcome = OpOutcome::simple(
+        team_id,
+        Some(updated.task_id.clone()),
+        ReceiptData::LandResult {
+            task: Box::new(updated),
+            commit_sha: commit_sha.to_string(),
+            base_branch: base_branch.to_string(),
+            pushed,
+            gates,
+            post_id,
+            unblocked_task_ids,
+        },
+    );
+    outcome.audit_detail = Some(
+        json!({
+            "commit_sha": commit_sha,
+            "base_branch": base_branch,
+            "pushed": pushed,
+        })
+        .to_string(),
+    );
+    Ok(outcome)
 }

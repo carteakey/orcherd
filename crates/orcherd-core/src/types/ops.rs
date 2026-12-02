@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     Address, AuditRow, Confidence, Dispatch, DoneOutcome, Doorbell, DoorbellOutcome, Finding,
-    Gate, GateStatus, InboxItem, Post, PostKind, Seat, SeatRole, Task, TaskPriority, TaskStatus,
-    TeamProjection, TemplateKind, VerdictKind,
+    Gate, GateRun, GateStatus, InboxItem, Post, PostKind, Seat, SeatRole, Task, TaskPriority,
+    TaskStatus, TeamProjection, TemplateKind, VerdictKind,
 };
 
 /// Store operation covering the complete CLI & daemon contract (`SPEC.md` §8).
@@ -95,6 +95,8 @@ pub enum Op {
         budget_minutes: Option<u32>,
         #[serde(default)]
         budget_tokens: Option<u64>,
+        #[serde(default)]
+        gates: Vec<String>,
     },
     TaskList {
         status: Option<TaskStatus>,
@@ -136,6 +138,15 @@ pub enum Op {
     TaskReopen {
         task: String,
         spec: String,
+    },
+    TaskLand {
+        task_id: String,
+        commit_sha: String,
+        base_branch: String,
+        #[serde(default)]
+        pushed: bool,
+        #[serde(default)]
+        gates: Vec<GateRun>,
     },
     InboxRead {
         #[serde(default)]
@@ -253,6 +264,7 @@ impl Op {
             Self::TaskClaim { .. } => "task_claim",
             Self::TaskUpdate { .. } => "task_update",
             Self::TaskReopen { .. } => "task_reopen",
+            Self::TaskLand { .. } => "task_land",
             Self::InboxRead { .. } => "inbox_read",
             Self::Send { .. } => "send",
             Self::Ask { .. } => "ask",
@@ -386,6 +398,15 @@ pub enum ReceiptData {
     ArchiveResult {
         archived_count: usize,
         ids: Vec<String>,
+    },
+    LandResult {
+        task: Box<Task>,
+        commit_sha: String,
+        base_branch: String,
+        pushed: bool,
+        gates: Vec<GateRun>,
+        post_id: String,
+        unblocked_task_ids: Vec<String>,
     },
 }
 

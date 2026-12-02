@@ -56,6 +56,7 @@ fn create_task(store: &mut Store, title: &str, priority: TaskPriority) -> Task {
                 placement: None,
                 budget_minutes: None,
                 budget_tokens: None,
+                gates: vec![],
             }),
         )
         .unwrap()
@@ -587,6 +588,7 @@ fn budgeted_task_renders_stop_rule_in_inbox_flags_overrun_in_status_and_supports
                 placement: None,
                 budget_minutes: Some(15),
                 budget_tokens: Some(40_000),
+                gates: vec![],
             }),
         )
         .unwrap()

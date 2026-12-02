@@ -89,6 +89,30 @@ impl Store {
     }
 
     /// Resolve a team by name, ID, or prefix (or return the default team if `team_ref` is `None`).
+    /// Looks up a previously committed receipt for `(team, caller, request_id)` without
+    /// mutating state, so side-effecting CLI commands like `orcherd land` can short-circuit
+    /// idempotent replays before touching git.
+    pub fn find_cached_receipt(
+        &self,
+        team_ref: Option<&str>,
+        actor: &Actor,
+        request_id: &str,
+    ) -> Result<Option<Receipt>> {
+        let team = resolve_team_for_actor(&self.conn, team_ref, actor)?;
+        let raw: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT receipt_json FROM mutation_receipts WHERE team_id = ?1 AND caller_id = ?2 AND request_id = ?3 AND state = 'completed'",
+                params![team.team_id, actor.caller_id(), request_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match raw {
+            Some(json) => Ok(Some(serde_json::from_str(&json)?)),
+            None => Ok(None),
+        }
+    }
+
     pub fn resolve_team(&self, team_ref: Option<&str>) -> Result<Team> {
         resolve_team(&self.conn, team_ref)
     }
@@ -203,6 +227,8 @@ pub(crate) fn map_task(row: &Row<'_>) -> rusqlite::Result<Task> {
     let status_str: String = row.get("status")?;
     let priority_str: String = row.get("priority")?;
     let deps_json: String = row.get("deps")?;
+    let gates_json: String = row.get("gates")?;
+    let passed_verdict: i64 = row.get("passed_verdict")?;
     Ok(Task {
         task_id: row.get("task_id")?,
         team_id: row.get("team_id")?,
@@ -228,6 +254,8 @@ pub(crate) fn map_task(row: &Row<'_>) -> rusqlite::Result<Task> {
         budget_minutes: row.get::<_, Option<i64>>("budget_minutes")?.and_then(|v| u32::try_from(v).ok()),
         budget_tokens: row.get::<_, Option<i64>>("budget_tokens")?.and_then(|v| u64::try_from(v).ok()),
         started_at: row.get("started_at")?,
+        gates: serde_json::from_str(&gates_json).unwrap_or_default(),
+        passed_verdict: passed_verdict != 0,
     })
 }
 

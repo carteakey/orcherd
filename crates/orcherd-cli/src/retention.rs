@@ -249,6 +249,7 @@ archive_bulletin_after = "48h"
                     placement: None,
                     budget_minutes: None,
                     budget_tokens: None,
+                    gates: vec![],
                 })
                 .with_team(&team_id),
             )

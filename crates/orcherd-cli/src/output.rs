@@ -298,8 +298,36 @@ pub fn format_receipt(receipt: &Receipt, json: bool) -> String {
         ReceiptData::ArchiveResult { archived_count, .. } => {
             out.push_str(&format!("Archived {archived_count} record(s).\n"));
         }
+        ReceiptData::LandResult {
+            task,
+            commit_sha,
+            base_branch,
+            pushed,
+            gates,
+            post_id,
+            unblocked_task_ids,
+        } => {
+            if commit_sha.is_empty() {
+                out.push_str(&format!("Land failed for {} ({})\n", task.task_id, task.title));
+            } else {
+                out.push_str(&format!(
+                    "Landed {} -> {} `{}` (pushed={pushed}, bulletin={post_id}, unblocked={unblocked_task_ids:?})\n",
+                    task.task_id, base_branch, commit_sha
+                ));
+            }
+            for g in gates {
+                let tag = if g.passed { "PASS" } else { "FAIL" };
+                out.push_str(&format!("  [{tag}] `{}` ({}ms)\n", g.command, g.duration_ms));
+                if !g.passed && !g.output.is_empty() {
+                    out.push_str(&format!("    {}\n", g.output.replace('\n', "\n    ")));
+                }
+            }
+        }
     }
 
+    if let Some(ref stage) = receipt.failed_stage {
+        out.push_str(&format!("Failed stage: {stage}\n"));
+    }
     if let Some(ref next) = receipt.next {
         out.push_str(&format!("Next: {next}\n"));
     }
@@ -376,7 +404,7 @@ Usage:
 orcherd task — Manage the Task Board and DAG dependencies
 
 Usage:
-  orcherd task create --spec-file <path> [--title <text>] [--priority <P0|P1|P2|P3>] [--budget-minutes <n>] [--budget-tokens <n>] [--deps <id,id>] [--assign <seat>] [--reviewer <seat>] [--issue <ref>] [--json]
+  orcherd task create --spec-file <path> [--title <text>] [--priority <P0|P1|P2|P3>] [--budget-minutes <n>] [--budget-tokens <n>] [--gate <cmd>...] [--deps <id,id>] [--assign <seat>] [--reviewer <seat>] [--issue <ref>] [--json]
   orcherd task list [--status <pending|ready|assigned|in_progress|blocked|review|completed|failed|cancelled|all>] [--ready] [--all] [--archived] [--json]
   orcherd task show <task_id> [--json]
   orcherd task assign <task_id> --to <seat> [--reviewer <seat>] [--spec-file <path>] [--override] [--json]
@@ -384,6 +412,17 @@ Usage:
   orcherd task update <task_id> [--status <status>] [--priority <P0|P1|P2|P3>] [--json]
   orcherd task reopen <task_id> --spec-file <path> [--json]   (another round for the same assignee; keeps the review round)
   orcherd task archive [--done-before <24h|7d|RFC3339>] [--json]   (archive finished tasks without deleting)
+",
+        "land" => "\
+orcherd land — Gate, rebase, fast-forward main & push, complete task, and post bulletin
+
+Usage:
+  orcherd land <task_id> --sha <commit> [--base <branch>] [--remote <origin>]
+               [--rebase] [--no-push] [--gate <cmd>...] [--request-id <id>] [--json]
+
+Runs verification gates in a detached throwaway worktree at the exact SHA without
+touching the shared checkout, refuses without a passing verdict when a reviewer is set,
+never force-pushes, and is idempotent via --request-id.
 ",
         "inbox" | "check" => "\
 orcherd inbox — Read and mark-read unread assignments, mentions, gate answers, and review requests

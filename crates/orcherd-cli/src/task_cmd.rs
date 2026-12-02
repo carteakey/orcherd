@@ -28,6 +28,7 @@ pub fn handle_task(args: &[String], global: &GlobalFlags) -> Result<i32, String>
             let mut placement = None;
             let mut budget_minutes = None;
             let mut budget_tokens = None;
+            let mut gates = Vec::new();
             let mut i = 0;
             while i < rest.len() {
                 match rest[i].as_str() {
@@ -88,6 +89,10 @@ pub fn handle_task(args: &[String], global: &GlobalFlags) -> Result<i32, String>
                                 .map_err(|e| format!("invalid `--budget-tokens`: {e}"))?,
                         );
                     }
+                    "--gate" => {
+                        i += 1;
+                        gates.push(req_val(rest, i, "--gate")?.to_owned());
+                    }
                     other => return Err(format!("unknown `task create` option `{other}`")),
                 }
                 i += 1;
@@ -106,6 +111,7 @@ pub fn handle_task(args: &[String], global: &GlobalFlags) -> Result<i32, String>
                     placement,
                     budget_minutes,
                     budget_tokens,
+                    gates,
                 },
                 global,
             )

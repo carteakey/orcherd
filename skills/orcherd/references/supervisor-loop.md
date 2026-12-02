@@ -64,7 +64,7 @@ Rules for blind review:
 | --- | --- |
 | **Worker** | Works on a task branch or child worktree. Never commits to `main`, pushes to remotes, or opens PRs unless the supervisor posts `--kind authorized` (`AUTHORIZED: push <branch>`). |
 | **Reviewer** | Read-only verification in the worker's worktree (`--worktree path:<dir>`) or git ref. Posts `verdict --verdict pass\|fix\|escalate`; never merges. |
-| **Supervisor** | Authors briefs, resolves `ask` gates, verifies git ancestry and CI, posts `AUTHORIZED: push`, and fast-forwards reviewed branches onto `main`. |
+| **Supervisor** | Authors briefs, resolves `ask` gates, verifies git ancestry and CI, and lands reviewed commits in one step via `ORCHERD land <task_id> --sha <commit> [--rebase] [--request-id <id>]` (runs gates in a throwaway worktree, fast-forwards `main` & pushes without touching the shared checkout, marks the task completed, and posts one bulletin entry). |
 | **Human Owner** | Owns release tags, production deploys, external publishing, and `ORCHERD approve` for roster removals or role handoffs. |
 
 ## Durable findings

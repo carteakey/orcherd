@@ -86,6 +86,9 @@ pub struct TeamConfigSection {
     pub bootstrap_symlinks: Vec<String>,
     #[serde(default)]
     pub goal: Option<String>,
+    /// Optional default verification gates for `orcherd land` when a task defines none (#5).
+    #[serde(default)]
+    pub land_gates: Vec<String>,
     #[serde(default)]
     pub name: Option<String>,
     /// Optional interval (minutes) for supervisor prompt-cache keepalive pings while

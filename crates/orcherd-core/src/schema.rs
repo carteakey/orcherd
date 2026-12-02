@@ -5,7 +5,7 @@ use rusqlite::Connection;
 use crate::error::{Error, Result};
 
 /// Current supported SQLite schema version (`PRAGMA user_version`).
-pub const SCHEMA_VERSION: u32 = 6;
+pub const SCHEMA_VERSION: u32 = 7;
 
 const SCHEMA_V1_DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS teams (
@@ -267,6 +267,16 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
         add_column_if_missing(conn, "tasks", "budget_minutes", "INTEGER")?;
         add_column_if_missing(conn, "tasks", "budget_tokens", "INTEGER")?;
         add_column_if_missing(conn, "tasks", "started_at", "TEXT")?;
+    }
+    if found < 7 {
+        // v7: per-task verification gate commands and passing-verdict flag for `orcherd land` (#5).
+        add_column_if_missing(conn, "tasks", "gates", "TEXT NOT NULL DEFAULT '[]'")?;
+        add_column_if_missing(
+            conn,
+            "tasks",
+            "passed_verdict",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
     }
     if found < SCHEMA_VERSION {
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
