@@ -98,19 +98,8 @@ pub fn handle_seat(args: &[String], global: &GlobalFlags) -> Result<i32, String>
                 }
                 i += 1;
             }
-            let term = terminal
-                .or_else(|| env::var("HC_TERMINAL_ID").ok())
-                .ok_or_else(|| "`seat rebind` requires `--terminal <id>` or `$HC_TERMINAL_ID`".to_owned())?;
-            execute_op(
-                Op::SeatRebind {
-                    seat,
-                    address: Address::Core {
-                        machine,
-                        terminal: term,
-                    },
-                },
-                global,
-            )
+            let address = parse_terminal_address(terminal, machine, "seat rebind")?;
+            execute_op(Op::SeatRebind { seat, address }, global)
         }
         "remove" => {
             let seat = rest
@@ -237,44 +226,51 @@ pub fn handle_seat(args: &[String], global: &GlobalFlags) -> Result<i32, String>
             }
             let seat = seat
                 .ok_or_else(|| "`seat register <name>` requires a seat/peer name".to_owned())?;
-            let raw_term = terminal
-                .or_else(|| env::var("HC_TERMINAL_ID").ok())
-                .map(|s| s.trim().to_owned())
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| {
-                    "`seat register` requires `--terminal <id>` or `$HC_TERMINAL_ID`".to_owned()
-                })?;
-            let (resolved_machine, resolved_term) = if let Some((m, t)) = raw_term.split_once('/') {
-                (
-                    machine.or_else(|| Some(m.trim().to_owned()).filter(|s| !s.is_empty())),
-                    t.trim().to_owned(),
-                )
-            } else {
-                (
-                    machine.or_else(|| {
-                        env::var("ORCHERD_MACHINE")
-                            .ok()
-                            .map(|s| s.trim().to_owned())
-                            .filter(|s| !s.is_empty())
-                    }),
-                    raw_term,
-                )
-            };
+            let address = parse_terminal_address(terminal, machine, "seat register")?;
             execute_op(
                 Op::SeatRegister {
                     seat,
                     role,
                     agent,
-                    address: Address::Core {
-                        machine: resolved_machine,
-                        terminal: resolved_term,
-                    },
+                    address,
                 },
                 global,
             )
         }
         other => Err(format!("unknown `seat` subcommand `{other}`")),
     }
+}
+
+fn parse_terminal_address(
+    terminal: Option<String>,
+    machine: Option<String>,
+    cmd: &str,
+) -> Result<Address, String> {
+    let raw_term = terminal
+        .or_else(|| env::var("HC_TERMINAL_ID").ok())
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| format!("`{cmd}` requires `--terminal <id>` or `$HC_TERMINAL_ID`"))?;
+    let (resolved_machine, resolved_term) = if let Some((m, t)) = raw_term.split_once('/') {
+        (
+            machine.or_else(|| Some(m.trim().to_owned()).filter(|s| !s.is_empty())),
+            t.trim().to_owned(),
+        )
+    } else {
+        (
+            machine.or_else(|| {
+                env::var("ORCHERD_MACHINE")
+                    .ok()
+                    .map(|s| s.trim().to_owned())
+                    .filter(|s| !s.is_empty())
+            }),
+            raw_term,
+        )
+    };
+    Ok(Address::Core {
+        machine: resolved_machine,
+        terminal: resolved_term,
+    })
 }
 
 fn stop_or_release_seat(op: Op, global: &GlobalFlags) -> Result<i32, String> {

@@ -406,20 +406,26 @@ Usage: orcherd spawn --seat <name> [--role <supervisor|reviewer|planner|worker>]
         "seat" => "\
 orcherd seat — Manage persistent seats and their herdr-core terminals
 
-Usage:
+Inspect:
   orcherd seat list [--include-remote] [--json]
   orcherd seat show <seat> [--json]
   orcherd seat read <seat> [--lines <n>] [--json]
-  orcherd seat stop <seat|dispatch_id> [--json]
-  orcherd seat abandon <dispatch_id> [--json]
-  orcherd seat release <dispatch_id> [--json]
-  orcherd seat rebind <seat> [--terminal <hc_terminal>] [--machine <m>] [--json]
+
+Bind & Configure:
+  orcherd seat register <name> [--terminal <hc_terminal>] [--on <machine>] [--role <peer|worker|reviewer|planner>] [--agent <id>] [--json]
+  orcherd seat rebind <seat> [--terminal <hc_terminal>] [--on <machine>] [--json]   (update terminal address of an existing seat)
+  orcherd seat brief <seat> --brief-file <path> [--json]   (standing role brief; re-sent on every fresh launch)
+
+Pause & Stop:
+  orcherd seat pause <seat> [--reason <text>|--reason-file <path>] [--json]   (interrupt & hold one seat without freezing the team)
+  orcherd seat resume <seat> [--json]   (unpause one seat and deliver queued doorbells)
+  orcherd seat stop <seat|dispatch_id> [--json]   (stop dispatch and kill terminal; task stays assigned)
+  orcherd seat release <dispatch_id> [--json]     (detach & kill one dispatch terminal; task stays assigned)
+  orcherd seat abandon <dispatch_id> [--json]     (abandon dispatch and revert its task back to `ready`)
+
+Roster (human-approval gated):
   orcherd seat remove <seat> [--json]
   orcherd seat handoff --to <seat> [--json]
-  orcherd seat brief <seat> --brief-file <path> [--json]   (standing role brief; re-sent on every fresh launch)
-  orcherd seat pause <seat> [--reason <text>|--reason-file <path>] [--json]   (interrupt & pause one seat without freezing the team)
-  orcherd seat resume <seat> [--json]   (unpause one seat and deliver queued doorbells)
-  orcherd seat register <name> [--terminal <hc_terminal>] [--on <machine>] [--role <peer|worker|reviewer|planner>] [--agent <id>] [--json]   (register an addressable local/remote peer terminal for doorbells)
 ",
         "task" => "\
 orcherd task — Manage the Task Board and DAG dependencies

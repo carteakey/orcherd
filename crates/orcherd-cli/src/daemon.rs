@@ -2,95 +2,33 @@
 //! and remote socket server (`orcherd daemon`, `SPEC.md` §§5–7).
 
 use crate::{
+    daemon_events::{
+        active_dispatch_for_seat, publish_team_doc, seat_agent_in_front, seat_matches_terminal,
+    },
+    error::{Error, Result},
     identity::{resolve_db_path, resolve_state_dir},
-    tunnel::remove_stale_socket,
 };
+pub use crate::{
+    daemon_events::{handle_core_notice, handle_core_notice_with_core},
+    daemon_proc::{DaemonStatus, lock_file_path, start_detached, status, stop},
+};
+#[cfg(unix)]
+use crate::daemon_proc::{bind_remote_listeners, poll_remote_listeners};
+pub(crate) use crate::daemon_proc::{process_is_alive, terminate_process};
 use orcherd_core::{
-    Actor, Address, DispatchState, DoorbellOutcome, Op, RequestEnvelope, Seat, SeatRole, Store,
-    TeamProjection, format_doorbell,
+    Actor, Address, DoorbellOutcome, Op, RequestEnvelope, SeatRole, Store, format_doorbell,
 };
 use orcherd_hc::{
     Core, Error as HcError,
     event::{Notice, TerminalChange},
-    new_command,
     wire::{BLOCKED, STATUS_MISMATCH, SendText, Sent, StatusState, Terminal},
 };
-use serde::Serialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    env, fs,
-    path::{Path, PathBuf},
-    process::Stdio,
+    fs,
+    path::Path,
     time::{Duration, Instant},
 };
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct DaemonStatus {
-    pub lock_path: PathBuf,
-    pub pid: Option<u32>,
-    pub running: bool,
-    pub state_dir: PathBuf,
-}
-
-pub fn lock_file_path(state_dir: &Path) -> PathBuf {
-    state_dir.join("daemon.lock")
-}
-
-pub fn status(state_dir: &Path) -> DaemonStatus {
-    let lock_path = lock_file_path(state_dir);
-    let pid = fs::read_to_string(&lock_path)
-        .ok()
-        .and_then(|s| s.trim().parse::<u32>().ok())
-        .filter(|&pid| process_is_alive(pid));
-    DaemonStatus {
-        state_dir: state_dir.to_path_buf(),
-        lock_path,
-        running: pid.is_some(),
-        pid,
-    }
-}
-
-pub fn start_detached(state_dir: &Path) -> Result<DaemonStatus, String> {
-    let current = status(state_dir);
-    if current.running {
-        return Ok(current);
-    }
-    fs::create_dir_all(state_dir)
-        .map_err(|e| format!("failed to create `{}`: {e}", state_dir.display()))?;
-    let exe = env::current_exe().map_err(|e| format!("failed to resolve current exe: {e}"))?;
-    let mut cmd = new_command(&exe);
-    cmd.args(["daemon", "run"])
-        .env("ORCHERD_STATE_DIR", state_dir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    let child = cmd
-        .spawn()
-        .map_err(|e| format!("failed to spawn detached daemon: {e}"))?;
-    let pid = child.id();
-    let lock_path = lock_file_path(state_dir);
-    let _ = fs::write(&lock_path, format!("{pid}\n"));
-    Ok(DaemonStatus {
-        state_dir: state_dir.to_path_buf(),
-        lock_path,
-        running: true,
-        pid: Some(pid),
-    })
-}
-
-pub fn stop(state_dir: &Path) -> Result<DaemonStatus, String> {
-    let current = status(state_dir);
-    if let Some(pid) = current.pid {
-        terminate_process(pid);
-    }
-    let _ = fs::remove_file(&current.lock_path);
-    Ok(DaemonStatus {
-        state_dir: state_dir.to_path_buf(),
-        lock_path: current.lock_path,
-        running: false,
-        pid: None,
-    })
-}
 
 /// How long a doorbell may be refused before the supervisor hears about it once.
 const ESCALATE_AFTER: Duration = Duration::from_secs(60);
@@ -165,14 +103,18 @@ impl RingBackoff {
         self.active.clear(key);
     }
 
-    fn mark_ready(&mut self, terminal: &str) {
+    pub(crate) fn mark_ready(&mut self, terminal: &str) {
         self.pending_blocks.remove(terminal);
         self.ready_terminals.insert(terminal.to_owned());
     }
 
+    pub(crate) fn clear_pending_block(&mut self, terminal: &str) {
+        self.pending_blocks.remove(terminal);
+    }
+
     /// True if `terminal` is past startup grace (already seen ready, or first seen
     /// blocked at least `STARTUP_GRACE` ago); otherwise records/keeps its start time.
-    fn block_grace_elapsed(&mut self, terminal: &str, detail: String, now: Instant) -> bool {
+    pub(crate) fn block_grace_elapsed(&mut self, terminal: &str, detail: String, now: Instant) -> bool {
         if self.ready_terminals.contains(terminal) {
             return true;
         }
@@ -256,7 +198,7 @@ pub fn ring_seat_if_no_daemon(
     core: &Core,
     team_id: &str,
     seat_name: &str,
-) -> Result<bool, String> {
+) -> Result<bool> {
     ring_seat_if_no_daemon_with(
         store,
         state_dir,
@@ -274,7 +216,7 @@ pub(crate) fn ring_seat_if_no_daemon_with<L, S>(
     seat_name: &str,
     list_terminals: L,
     send_text: S,
-) -> Result<bool, String>
+) -> Result<bool>
 where
     L: FnOnce() -> Option<Vec<Terminal>>,
     S: FnOnce(&SendText<'_>) -> orcherd_hc::Result<Sent>,
@@ -284,7 +226,7 @@ where
     }
     let proj = store
         .team_projection(team_id)
-        .map_err(|e| format!("failed to load projection for `{team_id}`: {e}"))?;
+        .map_err(|e| Error::message(format!("failed to load projection for `{team_id}`: {e}")))?;
     if proj.team.paused_at.is_some() {
         return Ok(false);
     }
@@ -307,7 +249,7 @@ where
     };
     let undelivered = store
         .list_undelivered_inbox(team_id, &seat.name)
-        .map_err(|e| format!("failed listing undelivered inbox: {e}"))?;
+        .map_err(|e| Error::message(format!("failed listing undelivered inbox: {e}")))?;
     let Some(latest) = undelivered.last() else {
         return Ok(false);
     };
@@ -358,7 +300,7 @@ pub fn tick_once(
     store: &mut Store,
     core: Option<&Core>,
     backoff: &mut RingBackoff,
-) -> Result<usize, String> {
+) -> Result<usize> {
     let team_ids = list_all_team_ids(store)?;
     let mut deliveries = 0usize;
     let actor = Actor::Human {
@@ -368,7 +310,7 @@ pub fn tick_once(
     for team_id in team_ids {
         let proj = store
             .team_projection(&team_id)
-            .map_err(|e| format!("failed to load projection for `{team_id}`: {e}"))?;
+            .map_err(|e| Error::message(format!("failed to load projection for `{team_id}`: {e}")))?;
 
         if let Some(core) = core {
             publish_team_doc(core, &proj);
@@ -447,7 +389,7 @@ pub fn tick_once(
 
             let undelivered = store
                 .list_undelivered_inbox(&team_id, &seat.name)
-                .map_err(|e| format!("failed listing undelivered inbox: {e}"))?;
+                .map_err(|e| Error::message(format!("failed listing undelivered inbox: {e}")))?;
             if undelivered.is_empty() {
                 backoff.clear_delivery(&key);
                 if let Some(core) = core {
@@ -641,128 +583,16 @@ pub fn tick_once(
     Ok(deliveries)
 }
 
-/// Processes a `herdr-core` event notice and triggers auto-escalations when a
-/// managed seat terminal blocks on an auth/permission dialog or exits unexpectedly.
-pub fn handle_core_notice_with_core(
-    store: &mut Store,
-    backoff: &mut RingBackoff,
-    core: Option<&Core>,
-    notice: Notice,
-    now: Instant,
-) {
-    let Notice::Event(event) = notice else {
-        return;
-    };
-    let Ok(team_ids) = list_all_team_ids(store) else {
-        return;
-    };
-    let actor = Actor::Human {
-        terminal: Some("orcherd-daemon".to_owned()),
-    };
-
-    for team_id in team_ids {
-        let Ok(proj) = store.team_projection(&team_id) else {
-            continue;
-        };
-        for seat in &proj.seats {
-            if !seat_matches_terminal(seat, &event.terminal) {
-                continue;
-            }
-
-            match &event.change {
-                TerminalChange::Status {
-                    status: Some(status),
-                    ..
-                } if status.state == StatusState::Blocked => {
-                    if seat.role == SeatRole::Supervisor {
-                        continue;
-                    }
-                    let kind = status.kind.as_deref().unwrap_or("dialog");
-                    let base = format!("seat `{}` blocked on {kind}: {}", seat.name, status.msg);
-                    let excerpt = core.and_then(|c| {
-                        crate::safe_profile::read_screen_excerpt(c, &event.terminal)
-                    });
-                    let detail =
-                        crate::safe_profile::format_blocked_detail(&base, excerpt.as_deref());
-                    if backoff.block_grace_elapsed(&event.terminal, detail.clone(), now) {
-                        let _ = store.apply(
-                            &actor,
-                            RequestEnvelope::new(Op::DaemonEscalate {
-                                seat: seat.name.clone(),
-                                dispatch_id: active_dispatch_for_seat(&proj, &seat.seat_id),
-                                stop_reason: "blocked".to_owned(),
-                                detail,
-                            })
-                            .with_team(&team_id),
-                        );
-                    }
-                }
-                TerminalChange::Status {
-                    status: Some(status),
-                    ..
-                } if matches!(
-                    status.state,
-                    StatusState::Working | StatusState::Idle | StatusState::Done
-                ) =>
-                {
-                    backoff.mark_ready(&event.terminal);
-                    if seat.role == SeatRole::Supervisor {
-                        backoff.keepalive.record_activity(&team_id, &seat.seat_id, now);
-                    }
-                }
-                TerminalChange::Status { .. } => {
-                    backoff.pending_blocks.remove(&event.terminal);
-                }
-                TerminalChange::Finished(ended) | TerminalChange::Lost(ended) => {
-                    backoff.pending_blocks.remove(&event.terminal);
-                    if seat.role == SeatRole::Supervisor {
-                        backoff.keepalive.clear(&team_id, &seat.seat_id);
-                    }
-                    if let Some(dispatch_id) = active_dispatch_for_seat(&proj, &seat.seat_id) {
-                        let stop_reason = if matches!(event.change, TerminalChange::Lost(_)) {
-                            "lost"
-                        } else {
-                            "exited"
-                        };
-                        let _ = store.apply(
-                            &actor,
-                            RequestEnvelope::new(Op::DaemonEscalate {
-                                seat: seat.name.clone(),
-                                dispatch_id: Some(dispatch_id),
-                                stop_reason: stop_reason.to_owned(),
-                                detail: format!(
-                                    "terminal `{}` {} (exit_code: {:?}, reason: {:?})",
-                                    event.terminal, stop_reason, ended.exit_code, ended.reason
-                                ),
-                            })
-                            .with_team(&team_id),
-                        );
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-}
-
-/// Processes a `herdr-core` event notice without screen preview (used in unit tests).
-pub fn handle_core_notice(
-    store: &mut Store,
-    backoff: &mut RingBackoff,
-    notice: Notice,
-    now: Instant,
-) {
-    handle_core_notice_with_core(store, backoff, None, notice, now);
-}
-
-pub fn run_foreground(once: bool) -> Result<(), String> {
+pub fn run_foreground(once: bool) -> Result<()> {
     let state_dir = resolve_state_dir();
     fs::create_dir_all(&state_dir)
-        .map_err(|e| format!("failed to create `{}`: {e}", state_dir.display()))?;
+        .map_err(|e| Error::message(format!("failed to create `{}`: {e}", state_dir.display())))?;
     // One daemon per store: two concurrent `spawn`s can both start one.
     if let Some(pid) = status(&state_dir).pid.filter(|&pid| pid != std::process::id()) {
         if once {
-            return Err(format!("orcherd daemon already running (pid {pid}); stop it before `daemon run --once`"));
+            return Err(Error::message(format!(
+                "orcherd daemon already running (pid {pid}); stop it before `daemon run --once`"
+            )));
         }
         return Ok(());
     }
@@ -770,8 +600,8 @@ pub fn run_foreground(once: bool) -> Result<(), String> {
     let _ = fs::write(&lock_path, format!("{}\n", std::process::id()));
 
     let db_path = resolve_db_path(&state_dir);
-    let mut store =
-        Store::open(&db_path).map_err(|e| format!("failed to open `{}`: {e}", db_path.display()))?;
+    let mut store = Store::open(&db_path)
+        .map_err(|e| Error::message(format!("failed to open `{}`: {e}", db_path.display())))?;
 
     let mut link = crate::core_link::CoreLink::default();
     let _ = link.ensure_live(Instant::now());
@@ -797,19 +627,7 @@ pub fn run_foreground(once: bool) -> Result<(), String> {
             binary = None;
         }
         #[cfg(unix)]
-        {
-            refresh_remote_listeners(&state_dir, &mut listeners);
-            for (machine, listener) in &listeners {
-                while let Ok((stream, _)) = listener.accept() {
-                    let m = if machine == "default" {
-                        None
-                    } else {
-                        Some(machine.as_str())
-                    };
-                    crate::remote::handle_client_stream(&mut store, stream, m);
-                }
-            }
-        }
+        poll_remote_listeners(&mut store, &state_dir, &mut listeners);
 
         let mut woke_by_event = link.ensure_live(Instant::now());
         let mut pending_notices = Vec::new();
@@ -860,139 +678,17 @@ pub fn run_foreground(once: bool) -> Result<(), String> {
     }
 }
 
-fn publish_team_doc(core: &Core, proj: &TeamProjection) {
-    let doc_name = format!("orcherd/team/{}", proj.team.team_id);
-    let Ok(value) = serde_json::to_value(proj) else {
-        return;
-    };
-    let version = core.doc_get(&doc_name).map(|d| d.version).unwrap_or(0);
-    let _ = core.doc_set(&doc_name, &value, version);
-}
-
-fn seat_matches_terminal(seat: &Seat, terminal: &str) -> bool {
-    match &seat.address {
-        Address::Core {
-            machine: Some(m),
-            terminal: t,
-        } => terminal == *t || terminal == format!("{m}/{t}"),
-        Address::Core {
-            machine: None,
-            terminal: t,
-        } => terminal == *t,
-        _ => false,
-    }
-}
-
-fn active_dispatch_for_seat(proj: &TeamProjection, seat_id: &str) -> Option<String> {
-    proj.active_dispatches
-        .iter()
-        .find(|d| {
-            d.seat_id == seat_id
-                && matches!(
-                    d.state,
-                    DispatchState::Starting | DispatchState::Ready | DispatchState::Working
-                )
-        })
-        .map(|d| d.dispatch_id.clone())
-}
-
-pub(crate) fn list_all_team_ids(store: &Store) -> Result<Vec<String>, String> {
+pub(crate) fn list_all_team_ids(store: &Store) -> Result<Vec<String>> {
     let mut stmt = store
         .connection()
         .prepare("SELECT team_id FROM teams ORDER BY created_at ASC")
-        .map_err(|e| format!("failed preparing teams query: {e}"))?;
+        .map_err(|e| Error::message(format!("failed preparing teams query: {e}")))?;
     let rows = stmt
         .query_map([], |row| row.get::<_, String>(0))
-        .map_err(|e| format!("failed querying teams: {e}"))?;
+        .map_err(|e| Error::message(format!("failed querying teams: {e}")))?;
     let mut ids = Vec::new();
     for id in rows.flatten() {
         ids.push(id);
     }
     Ok(ids)
 }
-
-#[cfg(unix)]
-fn bind_remote_listeners(
-    state_dir: &Path,
-) -> BTreeMap<String, std::os::unix::net::UnixListener> {
-    let mut map = BTreeMap::new();
-    refresh_remote_listeners(state_dir, &mut map);
-    map
-}
-
-#[cfg(unix)]
-fn refresh_remote_listeners(
-    state_dir: &Path,
-    map: &mut BTreeMap<String, std::os::unix::net::UnixListener>,
-) {
-    use std::os::unix::fs::PermissionsExt;
-    use std::os::unix::net::UnixListener;
-
-    let remote_dir = state_dir.join("remote");
-    let _ = fs::create_dir_all(&remote_dir);
-    let default_sock = remote_dir.join("default.sock");
-    if !map.contains_key("default") {
-        let _ = remove_stale_socket(&default_sock);
-        if let Ok(listener) = UnixListener::bind(&default_sock) {
-            let _ = fs::set_permissions(&default_sock, fs::Permissions::from_mode(0o600));
-            let _ = listener.set_nonblocking(true);
-            map.insert("default".to_owned(), listener);
-        }
-    }
-    if let Ok(entries) = fs::read_dir(&remote_dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) == Some("sock")
-                && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
-                && !map.contains_key(stem)
-            {
-                let _ = remove_stale_socket(&path);
-                if let Ok(listener) = UnixListener::bind(&path) {
-                    let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
-                    let _ = listener.set_nonblocking(true);
-                    map.insert(stem.to_owned(), listener);
-                }
-            }
-        }
-    }
-}
-
-/// Linux answers from `/proc`; macOS and the BSDs have no `/proc`, so ask `kill -0`,
-/// which checks the pid without signalling it. Without this, macOS never saw a running
-/// daemon: `daemon stop` was a no-op and every `init`/`spawn` started another one.
-#[cfg(unix)]
-pub(crate) fn process_is_alive(pid: u32) -> bool {
-    if Path::new("/proc/self").exists() {
-        return Path::new(&format!("/proc/{pid}")).exists();
-    }
-    new_command("kill")
-        .args(["-0", &pid.to_string()])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
-}
-
-#[cfg(not(unix))]
-pub(crate) fn process_is_alive(_pid: u32) -> bool {
-    false
-}
-
-#[cfg(unix)]
-pub(crate) fn terminate_process(pid: u32) {
-    let _ = new_command("kill")
-        .args(["-TERM", &pid.to_string()])
-        .status();
-}
-
-/// Whether the expected agent (or any live agent for an unspecified `Peer` seat) is in front.
-fn seat_agent_in_front(record: &Terminal, seat: &Seat) -> bool {
-    if seat.role == SeatRole::Peer && seat.agent == "peer" {
-        orcherd_hc::identity::agent_name(record).is_some()
-    } else {
-        orcherd_hc::reply::agent_in_front(record, &seat.agent)
-    }
-}
-
-#[cfg(not(unix))]
-pub(crate) fn terminate_process(_pid: u32) {}
