@@ -53,6 +53,17 @@ When `ORCHERD spawn --model <id>` launches a cold seat whose startup screen name
 - **Mismatch**: stops the mismatched terminal, exits `1` with `failed_stage: "model_mismatch"`, includes the observed screen line in `next`, and leaves the seat unbound so the wrong model never runs the task. Run `ORCHERD preflight --agent <id>` (add `--on <machine>` for remote seats) to compare the binary path and `--version` in `herdr-core`'s `PATH` against your shell, fix any stale binary or `.orcherd.toml` `[agents.<id>].argv` override, and retry.
 - **No recognisable model line**: recorded as `model_check.status = "unverified"` without failing the spawn.
 
+## Unattended-run gotchas (field notes)
+
+Things that silently stall seats when nobody is watching. Settle the human-only ones while the owner is present.
+
+- **agy folder trust is exact-path.** A trusted parent (`~/repos`, even `/`) in `~/.gemini/antigravity-cli/settings.json` `trustedWorkspaces` does not cover a new worktree. `orcherd spawn --worktree new-child`/`new-top-level` copies the parent repo's trust into the worktree; `--worktree path:<dir>` does not, so an agy seat there stops at "Do you trust the contents of this project?". Prefer `new-child`, and make sure each repo root is trusted. Trusting folders is the owner's call: don't answer the prompt or edit the trust list from an agent.
+- **agy needs the repo's `.git` and permission to run `orcherd`.** In a worktree, agy's sandbox can't read the main repo's git metadata: add `--add-dir <repo>/.git` to `[agents.antigravity] argv` (one per repo when a team spans repos). agy's auto mode also prompts before `orcherd` commands, which write to the state DB; have the owner approve "always allow commands starting with 'orcherd' (persist)" once.
+- **Claude Code first-run dialogs block seats.** On a fresh host, or after an update, claude can open on a folder-trust prompt or a promo ("Try the new fullscreen renderer?"). `hc get <t> --json` shows `status.state: blocked` with `msg: "dialog open"`, and doorbells pasted into it are lost or pick an option. Dismiss promos with `hc keys <t> esc`; folder trust is the owner's.
+- **Slow agy start reads as a preflight failure.** If `spawn` fails with `failed_stage: "preflight"` while the screen shows agy at "Signing in…" or an idle prompt, startup was just slow. Start agy yourself in the worktree it created (`hc run --bg --name <seat> --cwd <worktree> <argv> --model <id>`), wait for its prompt, then `orcherd seat rebind <seat> --terminal <id>` and `orcherd task assign <task> --to <seat>`.
+- **Hand-started terminals are invisible in herdr.** herdr's sidebar lists only terminals with a `herdr.space` label. `orcherd spawn` sets `orcherd-team-<id>`; anything you `hc run` yourself (a supervisor, a rebound seat) needs `--label herdr.space=orcherd-team-<id>` (or `hc label <t> herdr.space=...` afterwards).
+- **Helpers started over `hc exec --on <m>` die with it.** `orcherd daemon start` or `caffeinate` launched through a one-shot `hc exec` session end when that session does. Start them from a kept terminal on that machine (`hc run --bg --keep`) or from the supervisor's own terminal, and check `orcherd daemon status` on every supervisor wake.
+
 ## Explicit stop, abandon, and release
 
 - `ORCHERD seat stop <seat|dispatch_id>`: Stops the supervised agent terminal via `herdr-core` and settles the active dispatch. If exit cannot be confirmed, it exits 1 with `stop_unknown`.
