@@ -10,7 +10,7 @@ use crate::{
     },
     model_check,
     output::format_receipt,
-    spawn_replay, tunnel,
+    seat_parent, spawn_replay, tunnel,
     worktree::{self, WorktreeSpec},
 };
 use orcherd_core::{Address, Op, ReceiptData, RequestEnvelope, SeatRole, Store};
@@ -96,6 +96,7 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
     let mut explicit_terminal = None;
     let mut no_launch = false;
     let mut no_ui = false;
+    let mut no_parent = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -171,6 +172,7 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
             }
             "--no-launch" => no_launch = true,
             "--no-ui" => no_ui = true,
+            "--no-parent" => no_parent = true,
             "--environment" => {
                 i += 1;
                 let env_val = req_val(args, i, "--environment")?;
@@ -329,6 +331,7 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
         let seat_name_cloned = seat.name.clone();
         let seat_agent_cloned = seat.agent.clone();
         let seat_model_cloned = seat.model.clone();
+        let seat_role = seat.role;
         let seat_role_str = seat.role.to_string();
         let seat_keep_open = seat.keep_open;
         let launch_cwd = prepared_wt
@@ -433,6 +436,21 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
                         resume_session.as_deref(),
                         &project_cfg.agents,
                     );
+                    // Nest a local seat under its team's live supervisor in the app; it still
+                    // outlives the supervisor's program and herdr-core types nothing into it.
+                    let team_seats = store
+                        .team_projection(&team.team_id)
+                        .map(|p| p.seats)
+                        .unwrap_or_default();
+                    let live = core.list(false).map(|l| l.terminals).unwrap_or_default();
+                    let parent = seat_parent::choose(
+                        &team_seats,
+                        &seat_name_cloned,
+                        Some(seat_role),
+                        machine.as_deref(),
+                        &live,
+                        !no_parent,
+                    );
                     let run_req = Run {
                         argv: &argv,
                         cwd: Some(&launch_cwd),
@@ -440,7 +458,11 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
                         keep: seat_keep_open,
                         labels,
                         name: Some(&seat_name_cloned),
+                        no_notify: true,
+                        no_parent: parent.is_none(),
                         on: machine.as_deref(),
+                        outlive_parent: true,
+                        parent,
                     };
                     match core.run(&run_req) {
                         Ok(terminal) => {

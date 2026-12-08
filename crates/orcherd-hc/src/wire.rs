@@ -182,9 +182,21 @@ pub struct Run<'a> {
     pub labels: BTreeMap<&'a str, &'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<&'a str>,
+    /// Don't type notes about this terminal into its parent.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub no_notify: bool,
+    /// No parent, even when the caller runs inside a terminal.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub no_parent: bool,
     /// Another machine this core added.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub on: Option<&'a str>,
+    /// Keep running when the parent's program ends (by default it ends too).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub outlive_parent: bool,
+    /// The terminal it nests under (`t3`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent: Option<&'a str>,
 }
 
 /// Text for `terminal.send`: pasted once nobody has typed for a moment, then
@@ -260,4 +272,29 @@ pub struct ReadScreen {
     pub text: String,
     #[serde(default)]
     pub why: Option<String>,
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn run_sends_parent_flags_only_when_set() {
+        let plain = serde_json::to_value(Run::default()).unwrap();
+        for key in ["parent", "no_parent", "no_notify", "outlive_parent"] {
+            assert!(plain.get(key).is_none(), "{key} in {plain}");
+        }
+        let nested = Run {
+            parent: Some("t3"),
+            no_notify: true,
+            outlive_parent: true,
+            ..Run::default()
+        };
+        let nested = serde_json::to_value(nested).unwrap();
+        assert_eq!(nested["parent"], "t3");
+        assert_eq!(nested["no_notify"], true);
+        assert_eq!(nested["outlive_parent"], true);
+        assert!(nested.get("no_parent").is_none());
+    }
 }

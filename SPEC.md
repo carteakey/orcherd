@@ -468,6 +468,8 @@ Instead of maintaining a forked GPUI window, `orcherd` renders inside the offici
    - **Right-hand panel**: team name, goal, and working/blocked/gate pills; a **Needs a decision** section for pending `ask` and approval gates (with the exact `orcherd reply` / `orcherd approve` command); seats sorted supervisor → reviewer → planner → worker with role badge, live status dot, current task title, and unread count (click a live seat to `terminal.peek` it); tasks grouped blocked → review → in progress → assigned → ready → waiting on deps → failed, with completed tasks folded.
    - **Freeze**: a banner with the freeze reason while the team is frozen, and a header button that runs `orcherd freeze` / `orcherd unfreeze` as the human (it arms on the first click and fires on a second within 4 s).
    - **One space per team**: `orcherd spawn` labels each local seat terminal `herdr.space=orcherd-<team_id>`. The app adopts it as its own tab in that space, creating the space the first time, so a team's seats share one space and Herdr's Agents list grouped by space groups them by team. The board mod names each unnamed `orcherd-*` space after its team (`space.rename`). Seats placed `--on` another machine and `--no-ui` seats stay headless. Terminals adopted earlier stay where they are, because the app doesn't move an adopted tab when its label changes.
+   - **Seats nest under their supervisor**: `orcherd spawn` passes the team's supervisor terminal as `terminal.run`'s `parent` when the supervisor seat has a live terminal on this machine and the new seat is local and is not a supervisor; otherwise it passes `no_parent`. It always passes `outlive_parent` and `no_notify`, so a seat survives its supervisor's program and herdr-core types nothing into the supervisor (doorbells stay the only delivery). `--no-parent` opts out. herdr-core sets a parent only at start, so seats spawned before a supervisor respawn keep the old parent.
+   - **Remote seats group by repo**: seats placed `--on` another machine carry no `herdr.space` label and no parent. Herdr groups them by their working directory in that machine's Spaces view, with a git worktree seat (`<repo>-wt/<seat>`) nested under its main checkout's space when one exists. Orcherd doesn't set this up; it is the app's default for unlabeled terminals. Local seats don't get it, because the team-space label takes precedence.
    - **Notifications**: a toast once per newly pending gate (escalations as warnings); clicking it opens the board.
    - **Command palette**: `Orcherd: team board` (`mod.open`) and `Orcherd: refresh board` (`orcherd.refresh`).
 3. **Install & migration**: `orcherd mod install` writes `mod.json`, `main.js`, and `icon.svg`, deletes leftover `mod.toml` / `main.luau`, and removes the retired Luau mod at `~/.config/herdr/gpui-mods/orcherd/` (third-party `herdr-gpui`) only when it holds nothing but files orcherd installed.
@@ -495,7 +497,7 @@ Seats & Dispatches:
                 [--agent <id>] [--model <id>] [--account <id>] [--effort <low|medium|high|xhigh>]
                 [--worktree <current|new-child|new-top-level|path:DIR>]
                 [--on <hc_machine>] [--task <task_id>] [--spec-file <path>]
-                [--keep-open] [--resume [<session_id>]] [--retry-of <dispatch_id>] [--json]
+                [--keep-open] [--resume [<session_id>]] [--retry-of <dispatch_id>] [--no-parent] [--json]
   orcherd seat list [--include-remote] [--json]
   orcherd seat show <seat> [--json]
   orcherd seat read <seat> [--lines <n>] [--json]
