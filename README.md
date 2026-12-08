@@ -184,7 +184,7 @@ jump to its tab.
 Its **freeze** button (click twice) stops the whole team. It also posts a notification for each new question.
 Open it from the palette with **Orcherd: team board**.
 
-Each team gets its own Herdr space, and the seats you spawn open there as tabs (`--no-ui` keeps one headless). Switch Herdr's Agents list to
+Each team gets its own Herdr space, and the seats you spawn open there as tabs (`--no-ui` keeps one headless). A local seat also nests under its team's live supervisor in the Agents list (`--no-parent` keeps it flat); it outlives the supervisor's program and gets no notes typed into it. Switch Herdr's Agents list to
 **Grouped by space** to see your agents grouped by team.
 
 ## Commands

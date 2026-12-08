@@ -401,7 +401,7 @@ Usage: orcherd spawn --seat <name> [--role <supervisor|reviewer|planner|worker>]
                      [--agent <id>] [--model <id>] [--account <id>] [--effort <low|medium|high|xhigh>]
                      [--worktree <current|new-child|new-top-level|path:DIR>] [--base-branch <ref>]
                      [--on <hc_machine>] [--task <task_id>] [--spec-file <path>] [--title <text>]
-                     [--keep-open] [--resume [<session_id>]] [--retry-of <dispatch_id>] [--no-launch] [--json]
+                     [--keep-open] [--resume [<session_id>]] [--retry-of <dispatch_id>] [--no-launch] [--no-ui] [--no-parent] [--json]
 ",
         "seat" => "\
 orcherd seat — Manage persistent seats and their herdr-core terminals
