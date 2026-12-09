@@ -23,7 +23,7 @@ node build.mjs --extras                     # square cut, README loop, poster, s
 ```
 
 Open `scene.html` through any static server at the repo root (`/trailer/scene.html`) to scrub it live;
-`?t=17.6` jumps to a moment, `?site=example.org` swaps the end card's site.
+`?t=17.6` jumps to a moment, `?site=example.org` swaps the end card's site (default carteakey.github.io/orcherd; orcherd.fyi had no DNS on 2026-12-08).
 
 ## Outputs (`build/`, not committed)
 
@@ -31,7 +31,7 @@ Open `scene.html` through any static server at the repo root (`/trailer/scene.ht
 |---|---|
 | `orcherd-trailer.mp4` | the master: 1920×1080, 60 fps, 34.0 s, −14 LUFS |
 | `orcherd-trailer-square.mp4` | 1080×1080 for X and Reddit feeds: the master on an ink square, wordmark above, install line below |
-| `readme-loop.mp4` / `.gif` | the blind-review joke (16.5–22.0 s), 960 px MP4 / 720 px GIF, silent |
+| `readme-loop.mp4` / `.gif` | the self-review refusal (16.5–22.0 s), 960 px MP4 / 720 px GIF, silent |
 | `poster.png`, `social-preview.png` | the title frame (1920×1080) and the end card cropped to GitHub's 1280×640 |
 
 ## Generated material
@@ -39,7 +39,10 @@ Open `scene.html` through any static server at the repo root (`/trailer/scene.ht
 - **Score:** `music/eleven-s22.flac`, from `tools/music.py` (ElevenLabs Music, `music_v2_5`), plan `music/plan.json`,
   seed 22; the key comes from `--env ~/repos/k-squared/.env` and is never printed. Kept in the repository because
   re-running gives a different take. It put its drop at 8.0 s (`tools/measure.py`), so the mix trims 2 s.
-- **Fonts** in `fonts/`: Fredoka, Silkscreen, JetBrains Mono, all SIL Open Font License, from Google Fonts (copied
-  from sortling's trailer).
+  **Licence: unconfirmed.** Before the video is posted or this FLAC ships in a public repository, Kartikey confirms
+  that the ElevenLabs plan behind the k-squared key allows public and commercial use and redistribution of the track;
+  if it does not, move the FLAC to a release asset (or drop it) and record the answer here.
+- **Fonts** in `fonts/`: Fredoka, Silkscreen, JetBrains Mono, all SIL Open Font License 1.1, from Google Fonts (copied
+  from sortling's trailer); each one's licence is beside it (`OFL-*.txt`, from google/fonts).
 - **Strings:** captured from a scratch store (`ORCHERD_DB_PATH=/tmp/x.db orcherd init …`, `task create`, `done --as`,
   `verdict --as`, `land --no-push`, `status`) and from `crates/`.

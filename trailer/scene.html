@@ -77,7 +77,7 @@ img { display: block; user-select: none; }
 const W = 1920, H = 1080, FPS = 60, TOTAL = 34.0;
 const CAPTURE = new URLSearchParams(location.search).has("capture");
 const LOGO = "/assets/logo.svg";   // orcherd's own logo (build.mjs serves the repo root)
-const SITE = new URLSearchParams(location.search).get("site") || "orcherd.fyi";
+const SITE = new URLSearchParams(location.search).get("site") || "carteakey.github.io/orcherd";
 
 // ---------- maths ----------
 function bezier(x1, y1, x2, y2) {
@@ -275,15 +275,16 @@ const bellSVG = `<svg width="84" height="92" viewBox="0 0 21 23" shape-rendering
     { e: card("zcode1", "worker", "antigravity", 1), x: 110, y: 470, t: 10.25 },
     { e: card("zcode2", "worker", "antigravity", 1), x: 540, y: 470, t: 10.33 },
     { e: card("zcode3", "worker", "antigravity", 1), x: 970, y: 470, t: 10.41 },
-    { e: card('<span class="m">vicesuper</span>', "blind reviewer", "claude"), x: 1410, y: 470, t: 10.75 },
+    { e: card('<span class="m">vicesuper</span>', "reviewer", "claude"), x: 1410, y: 470, t: 10.75 },
+    { e: card("planner", "planner", "opencode"), x: 1260, y: 90, t: 9.9 },
   ];
   C.forEach((c, i) => sfx(c.t, "pop", { n: i }));
-  const wires = el("div", "abs", root, `<svg width="1920" height="1080" style="display:block">${C.slice(1).map((c) =>
+  const wires = el("div", "abs", root, `<svg width="1920" height="1080" style="display:block">${C.slice(1, 5).map((c) =>
     `<path d="M960 330 V 400 H ${c.x + 200} V 470" fill="none" stroke="#433a6b" stroke-width="4" stroke-dasharray="10 10"/>`).join("")}</svg>`);
   const task = el("div", "abs task", root, `<b>Task ${T}</b> [P2] [assigned]\n<b>Add export --json</b>\nAssignee: zcode1 | Reviewer: vicesuper`);
   task.style.zIndex = 5; sfx(11.25, "whoosh", { len: 0.3 }); sfx(11.5, "card", {});
   const ws = words(root, [[9.75, 10.25, "a supervisor.", { quiet: 1 }], [10.25, 10.75, "workers, own worktrees.", { quiet: 1 }],
-    [10.75, 11.25, 'a <span class="m">blind</span> reviewer.', { quiet: 1 }], [11.25, 12.0, "one board.", { quiet: 1 }]], { x: 110, y: 860, size: 110 });
+    [10.75, 11.25, 'a <span class="m">separate</span> reviewer.', { quiet: 1 }], [11.25, 12.0, "one board.", { quiet: 1 }]], { x: 110, y: 860, size: 110 });
   S.render = (t) => {
     const out1 = E.expoIn(prog(t, 9.5, 9.75));
     put(p.root, { x: 110, y: 160 - out1 * 1100 }); drawPane(p, t);
@@ -296,7 +297,7 @@ const bellSVG = `<svg width="84" height="92" viewBox="0 0 21 23" shape-rendering
 }
 
 // =====================================================================================
-// D+E. nobody polls (12 - 16.5), blind review (16.5 - 22): two panes, zcode1 and vicesuper
+// D+E. nobody polls (12 - 16.5), review (16.5 - 22): two panes, zcode1 and vicesuper
 // =====================================================================================
 {
   const S = scene(12.0, 22.0, "dots"), root = S.root;
@@ -314,10 +315,10 @@ const bellSVG = `<svg width="84" height="92" viewBox="0 0 21 23" shape-rendering
   run(v, 15.25, "orcherd inbox", ['Inbox (1 item(s)):', `--- [seq 2] inb-f57765e1314a (review_requested) from zcode1 ref=${T} ---`,
     '<span class="cb">Subject: Review requested: Add export --json</span>', 'export --json added; 14 tests pass'], { cps: 50, step: 0.06 });
   state(v, 16.2, "idle");
-  // blind review: the builder tries to pass its own task
+  // review: the builder tries to pass its own task
   state(z, 16.5, "working");
   run(z, 16.55, `orcherd verdict ${T} --verdict pass --body-file lgtm.md`, ['<span class="er">orcherd error:</span> <span class="er">reviewer blindness invariant violated: seat \'zcode1\' cannot both build and review the same task</span>'], { cps: 75, gap: 0.18 });
-  state(z, 17.9, "idle");
+  state(z, 18.3, "idle");
   state(v, 18.3, "working");
   run(v, 18.35, `orcherd verdict ${T} --verdict fix --body-file review.md`, [`Verdict recorded for ${T} -> [in_progress] (escalated=false, unblocked=[])`], { cps: 100 });
   state(v, 19.3, "idle");
@@ -363,13 +364,20 @@ const bellSVG = `<svg width="84" height="92" viewBox="0 0 21 23" shape-rendering
 // =====================================================================================
 {
   const S = scene(22.0, 26.25, "dots"), root = S.root;
-  const p = pane(root, { name: "super", sub: "supervisor · claude", w: 1700, h: 330, fs: 26 });
+  const p = pane(root, { name: "super", sub: "supervisor · claude", w: 1700, h: 440, fs: 26 });
   state(p, 22.0, "working");
   run(p, 22.1, `orcherd land ${T} --sha d4fd05c`, [
     `<span class="cb">Landed ${T} -> main</span> \`d4fd05cfe434572bf197c7ab2f7cba5c51afb3e5\` (pushed=true, bulletin=post-b052c7cd7dba, unblocked=[])`,
     '  <span class="pr">[PASS]</span> `cargo test` (41.3s)'], { cps: 60, gap: 0.35, step: 0.06 });
-  state(p, 23.5, "idle"); buildPane(p);
-  const H0 = ["9c6b25e", "4e1f0a2", "b7d93c1", "d4fd05c"], GX = (i) => 300 + i * 420, GY = 850;
+  state(p, 23.5, "idle");
+  // the mess's stuck sign-in, paid off: a seat blocked on a dialog is escalated to the supervisor
+  // (subject from orcherd-core/src/apply/daemon.rs, doorbell from store.rs; the dialog detail is hc's and is left out)
+  const D = "disp-5a0e1c7b93d2";
+  line(p, 24.5, `<span class="bl">[Orcherd] You have 1 unread item(s) (latest: escalation ${D}). Run: orcherd inbox, then follow its Next line</span>`, "bell");
+  state(p, 24.7, "working");
+  run(p, 24.75, "orcherd inbox", [`--- [seq 9] inb-2c81f07d4e5a (escalation) from zcode2 ref=${D} ---`, '<span class="cb">Subject: Seat \'zcode2\' is blocked (blocked)</span>'], { cps: 60, step: 0.08 });
+  state(p, 25.6, "idle"); buildPane(p);
+  const H0 = ["9c6b25e", "4e1f0a2", "b7d93c1", "d4fd05c"], GX = (i) => 300 + i * 420, GY = 900;
   const graph = el("div", "abs", root, `<svg width="1920" height="1080" style="display:block">
     <path d="M${GX(0)} ${GY} H ${GX(2)}" stroke="#a49dc4" stroke-width="8"/>
     <path id="ff" d="M${GX(2)} ${GY} H ${GX(3)}" stroke="#7cf0b0" stroke-width="8" stroke-dasharray="18 14"/>
@@ -380,13 +388,13 @@ const bellSVG = `<svg width="84" height="92" viewBox="0 0 21 23" shape-rendering
   const br = el("div", "abs", root, "zcode1"); br.style.cssText += "font:500 26px 'JetBrains Mono';color:var(--ink);background:var(--mint);padding:8px 16px;border-radius:10px";
   const mainTag = el("div", "abs", root, "main"); mainTag.style.cssText += "font:700 30px 'JetBrains Mono';color:var(--ink);background:var(--cream);padding:10px 20px;border-radius:12px;box-shadow:0 6px 0 var(--shadow)";
   sfx(23.6, "whoosh", { len: 0.3 }); sfx(23.85, "land", {}); sfx(25.6, "riser", { len: 0.4 });
-  const ws = words(root, [[22.0, 23.85, "land it.", { quiet: 1 }], [23.85, 26.25, 'main <span class="m">fast-forwards.</span>', { quiet: 1 }]], { x: 110, y: 90, size: 120 });
+  const ws = words(root, [[22.0, 23.85, "land it.", { quiet: 1 }], [23.85, 24.5, 'main <span class="m">fast-forwards.</span>', { quiet: 1 }], [24.5, 26.25, 'stuck on a sign-in? <span class="m">escalated.</span>', { g: -6 }]], { x: 110, y: 90, size: 120 });
   S.render = (t) => {
     // the CRT collapse into the crash (26.0 - 26.25)
     const c1 = E.quartIO(prog(t, 26.0, 26.13)), c2 = E.quartIO(prog(t, 26.1, 26.25));
     root.style.transformOrigin = "50% 50%";
     root.style.transform = `scale(${(1 - 0.995 * c2).toFixed(4)},${(1 - 0.996 * c1).toFixed(4)})`;
-    put(p.root, { x: 110, y: 300 }); drawPane(p, t);
+    put(p.root, { x: 110, y: 240 }); drawPane(p, t);
     const u = spring(t - 23.6, 0.55, 16);
     put(mainTag, { x: lerp(GX(2), GX(3), u) - 52, y: GY - 120 });
     put(br, { x: GX(3) - 60, y: GY - 190 + (t < 23.6 ? 0 : -8 * spring(t - 23.6, 0.5, 20)) });

@@ -8,7 +8,7 @@ headless Chromium and ffmpeg, `tools/mix.py` mixes the score with sound effects 
 
 Developers who already run two or more coding agents in terminals and spend their day alt-tabbing between
 them. The film promises one thing: **orcherd runs your agents as a team** (a supervisor, workers in their own
-worktrees, a blind reviewer), nobody polls, and the state lives in SQLite. It must work muted: the big words
+worktrees, a separate reviewer), nobody polls, and the state lives in SQLite. It must work muted: the big words
 carry the story, the terminals are proof.
 
 ## What may not change
@@ -16,13 +16,17 @@ carry the story, the terminals are proof.
 - **Real strings only.** Every command, receipt, doorbell line, error and status block is what orcherd 0.2.0
   prints. They were captured from a scratch store (`ORCHERD_DB_PATH=… orcherd init / task create / done /
   verdict / land / status`) and from `crates/` (the doorbell is `orcherd-core/src/store.rs`, the blindness
-  error `orcherd-core/src/error.rs`, the spawn/land receipts `orcherd-cli/src/output.rs`). Ids and hashes are
+  error `orcherd-core/src/error.rs`, the blocked escalation's subject `orcherd-core/src/apply/daemon.rs`, the spawn/land receipts `orcherd-cli/src/output.rs`). Ids and hashes are
   the ones that run printed. Only values that depend on a real project are filled in: the gate is `cargo test`
   (41.3 s) where the scratch run used `true`, `pushed=true` where it ran `--no-push`, and the status block's
   addresses and turn counts.
 - **The mess (0–6 s) is not orcherd.** Its agent chatter is generic, written for the film, and imitates no
   harness's UI. Tab labels are the harness names orcherd supports.
 - No invented features: nothing on screen claims more than the README and SPEC do.
+- Seat names and agents are the `review-crew` template's (`orcherd-core/src/templates.rs`: zcode1–3 default to
+  `antigravity`), exactly as `orcherd init` prints them.
+- Say *reviewer* or *separate reviewer*, not *blind reviewer*: two seats can run the same model. The refusal keeps
+  the literal "reviewer blindness invariant" because that is the error text.
 
 ## Palette (one accent: prompt mint)
 
@@ -68,16 +72,16 @@ carry the story, the terminals are proof.
 | 5.75–6.0 | dissolve to cream | |
 | 6.0–8.0 | **Title** on the drop: the logo slams, `orcherd` wipes in, *your coding agents, run as a team.* | logo slam |
 | 8.0–9.75 | **`orcherd init`** typed into `super`; the real roster prints | typing |
-| 9.75–12.0 | **The team.** Seat cards pop on the beat: super; zcode1–3 (`--worktree new-child`); vicesuper. Words: *a supervisor. / workers, own worktrees. / a blind reviewer. / one board.* The task card (the real `task create` receipt) drops in | cards pop |
+| 9.75–12.0 | **The team.** Seat cards pop on the beat: super and planner (the six seats `init` just printed); zcode1–3 (`--worktree new-child`); vicesuper. Words: *a supervisor. / workers, own worktrees. / a separate reviewer. / one board.* The task card (the real `task create` receipt) drops in | cards pop |
 | 12.0–16.5 | **Nobody polls.** zcode1 (working) runs `cargo test`, `orcherd done`, goes idle; only then the bell drops on vicesuper and the real doorbell line lands (14.75); vicesuper reads `orcherd inbox`. Words: *nobody polls. / one doorbell, between turns.* | the doorbell |
 | 16.5–22.0 | **Blind review.** zcode1 tries `orcherd verdict … --verdict pass` on its own task: the real refusal (17.6), the pane shakes, a stamp: *nice try.* vicesuper: `--verdict fix` (*fix.*); zcode1's doorbell, inbox (`Verdict FIX (round 1)`), `done`; vicesuper's doorbell, `--verdict pass` (*pass.* at 21.5) | the stamp |
-| 22.0–26.0 | **Land.** `orcherd land … --sha d4fd05c`, the real receipt and `[PASS]` gate; the git graph: `main` slides onto d4fd05c (23.6). Words: *land it. / main fast-forwards.* | the main tag slides |
+| 22.0–26.0 | **Land.** `orcherd land … --sha d4fd05c`, the real receipt and `[PASS]` gate; the git graph: `main` slides onto d4fd05c (23.6). Words: *land it. / main fast-forwards.* Then the payoff for the mess's stuck sign-in: a doorbell (`latest: escalation`) and `orcherd inbox` shows `Subject: Seat 'zcode2' is blocked (blocked)` (zcode2 runs antigravity, the `agy` tab); *stuck on a sign-in? escalated.* | the main tag slides |
 | 26.0–26.25 | CRT collapse to black; the score tape-stops | |
 | 26.25–29.75 | **Crash.** *crash.* / *it's all in SQLite.* (`store.sqlite3`); `orcherd status` in a restarted supervisor pane: the roster and board intact, a second task in progress; *the team carries on.* | the status block |
 | 29.75–30.0 | dissolve to cream | |
 | 30.0–34.0 | **End card** on the final chord: logo, wordmark, `brew install carteakey/tap/orcherd`, orcherd.fyi, github.com/carteakey/orcherd. Holds 4 s | hold |
 
-Cut-downs: the README loop is 16.5–22.0 (blind review, ends on *pass.*); the square cut is the master on an
+Cut-downs: the README loop is 16.5–22.0 (the self-review refusal, ends on *pass.*); the square cut is the master on an
 ink square with the wordmark above and the install line below.
 
 ## Banned (named, extended after each render)
