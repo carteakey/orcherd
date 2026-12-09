@@ -5,10 +5,18 @@
 You need [herdr-core](https://herdr.dev/) (`hc`) on your `PATH`: orcherd starts every agent in an `hc` terminal.
 
 ```sh
+brew install carteakey/tap/orcherd   # macOS or Linux
+orcherd skills install               # teaches your agents the commands
+orcherd mod install                  # optional: the Herdr app team board
+```
+
+Prefer not to use Homebrew? Download a binary for macOS (Apple silicon or Intel) or Linux (x86_64
+or arm64) from [Releases](https://github.com/carteakey/orcherd/releases/latest), or build from a
+clone:
+
+```sh
 git clone https://github.com/carteakey/orcherd && cd orcherd
-cargo install --path crates/orcherd-cli --root ~/.local   # installs ~/.local/bin/orcherd
-orcherd skills install                                     # teaches your agents the commands
-orcherd mod install                                        # optional: the Herdr app team board
+cargo install --path crates/orcherd-cli --root ~/.local
 ```
 
 `skills install` puts the guide where Claude Code and `~/.agents/skills` agents find it. Seats on

@@ -9,12 +9,42 @@
 use orcherd_hc::new_command;
 use std::{
     env, fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::Stdio,
     time::{Duration, Instant, SystemTime},
 };
 
 const CHECK_EVERY: Duration = Duration::from_secs(5);
+
+/// This binary's path, made stable across package-manager upgrades.
+///
+/// Homebrew installs each version into `<prefix>/Cellar/orcherd/<version>/bin/orcherd` and
+/// deletes old versions on cleanup, and Linux reports that resolved path as the current exe.
+/// The daemon watches this path for a new binary and seats get it as `ORCHERD_CLI_COMMAND`,
+/// so both use `<prefix>/opt/orcherd/bin/orcherd`, which always points at the installed version.
+pub fn stable_exe() -> std::io::Result<PathBuf> {
+    let exe = env::current_exe()?;
+    Ok(cellar_to_opt(&exe).filter(|p| p.exists()).unwrap_or(exe))
+}
+
+/// `<prefix>/Cellar/<formula>/<version>/bin/<bin>` -> `<prefix>/opt/<formula>/bin/<bin>`.
+fn cellar_to_opt(exe: &Path) -> Option<PathBuf> {
+    let bin = exe.file_name()?;
+    let bin_dir = exe.parent()?;
+    let formula_dir = bin_dir.parent()?.parent()?;
+    let cellar = formula_dir.parent()?;
+    if bin_dir.file_name()? != "bin" || cellar.file_name()? != "Cellar" {
+        return None;
+    }
+    Some(
+        cellar
+            .parent()?
+            .join("opt")
+            .join(formula_dir.file_name()?)
+            .join("bin")
+            .join(bin),
+    )
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Fingerprint {
@@ -44,12 +74,17 @@ pub struct BinaryWatch {
 impl BinaryWatch {
     /// `None` when the binary's path can't be read (nothing to watch).
     pub fn start() -> Option<Self> {
-        Self::watching(env::current_exe().ok()?)
+        Self::watching(stable_exe().ok()?)
     }
 
     fn watching(path: PathBuf) -> Option<Self> {
         let started_as = fingerprint(&path)?;
-        Some(Self { path, started_as, pending: None, last_check: Instant::now() })
+        Some(Self {
+            path,
+            started_as,
+            pending: None,
+            last_check: Instant::now(),
+        })
     }
 
     /// The new binary's path, once it differs from the one this process started as, has
@@ -90,7 +125,9 @@ impl BinaryWatch {
 #[cfg(unix)]
 pub fn reexec(path: &PathBuf) -> std::io::Error {
     use std::os::unix::process::CommandExt;
-    std::process::Command::new(path).args(["daemon", "run"]).exec()
+    std::process::Command::new(path)
+        .args(["daemon", "run"])
+        .exec()
 }
 
 #[cfg(not(unix))]
@@ -101,8 +138,36 @@ pub fn reexec(_path: &PathBuf) -> std::io::Error {
 #[cfg(all(test, unix))]
 mod tests {
     #![allow(clippy::unwrap_used)]
-    use super::BinaryWatch;
-    use std::{fs, os::unix::fs::PermissionsExt, path::Path};
+    use super::{BinaryWatch, cellar_to_opt};
+    use std::{
+        fs,
+        os::unix::fs::PermissionsExt,
+        path::{Path, PathBuf},
+    };
+
+    #[test]
+    fn homebrew_cellar_paths_map_to_the_stable_opt_link() {
+        assert_eq!(
+            cellar_to_opt(Path::new("/opt/homebrew/Cellar/orcherd/0.2.1/bin/orcherd")),
+            Some(PathBuf::from("/opt/homebrew/opt/orcherd/bin/orcherd"))
+        );
+        assert_eq!(
+            cellar_to_opt(Path::new(
+                "/home/linuxbrew/.linuxbrew/Cellar/orcherd/0.2.1_1/bin/orcherd"
+            )),
+            Some(PathBuf::from(
+                "/home/linuxbrew/.linuxbrew/opt/orcherd/bin/orcherd"
+            ))
+        );
+        assert_eq!(
+            cellar_to_opt(Path::new("/Users/me/.local/bin/orcherd")),
+            None
+        );
+        assert_eq!(
+            cellar_to_opt(Path::new("/repo/target/release/orcherd")),
+            None
+        );
+    }
 
     fn write_script(path: &Path, body: &str) {
         let tmp = path.with_extension("new");
@@ -121,7 +186,11 @@ mod tests {
 
         write_script(&bin, "#!/bin/sh\nexit 1\n# broken install\n");
         assert_eq!(watch.check_now(), None, "first sighting waits to settle");
-        assert_eq!(watch.check_now(), None, "a binary that fails --version is not run");
+        assert_eq!(
+            watch.check_now(),
+            None,
+            "a binary that fails --version is not run"
+        );
         assert_eq!(watch.check_now(), None, "and is not retried");
 
         write_script(&bin, "#!/bin/sh\nexit 0\n# good install\n");
