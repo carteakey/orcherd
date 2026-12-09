@@ -282,6 +282,7 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
             let _ = store.apply(
                 &actor,
                 RequestEnvelope::new(Op::SeatRebind {
+                    agent: None,
                     seat: seat_name.clone(),
                     address: Address::None,
                 })

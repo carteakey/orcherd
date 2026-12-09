@@ -231,6 +231,7 @@ mod tests {
                 .apply(
                     &human,
                     RequestEnvelope::new(Op::SeatRebind {
+                        agent: None,
                         seat: seat.to_owned(),
                         address: Address::Core {
                             machine: Some("m2".to_owned()),
@@ -532,6 +533,7 @@ mod tests {
             .apply(
                 &human,
                 RequestEnvelope::new(Op::SeatRebind {
+                    agent: None,
                     seat: "super".to_owned(),
                     address: Address::Core {
                         machine: Some("m2".to_owned()),
