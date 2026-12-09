@@ -19,6 +19,8 @@ mod tests_tasks;
 #[cfg(test)]
 mod tests_team;
 #[cfg(test)]
+mod tests_review_spawn;
+#[cfg(test)]
 mod tests_concurrency;
 
 pub use apply::{apply, apply_with_replay};

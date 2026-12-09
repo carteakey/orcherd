@@ -15,7 +15,7 @@ use crate::store::{
 use crate::templates::seed_template_seats;
 use crate::types::{
     Actor, DispatchState, GateKind, GateStatus, InboxKind, Op, Receipt, ReceiptData,
-    RequestEnvelope, SeatRole, TemplateKind,
+    RequestEnvelope, Seat, SeatRole, Task, TaskStatus, TemplateKind,
 };
 
 mod archive;
@@ -411,6 +411,15 @@ fn exec_spawn_prepare(conn: &Connection, team_id: &str, actor: &Actor, now: &str
         return Err(Error::CircuitBroken { task_id: prev.task_id.clone(), dispatch_id: prev.dispatch_id.clone(), failures: prev.failure_count });
     }
 
+    // `spawn --seat <reviewer> --task <task>` (re)starts the task's reviewer: it gets the review
+    // request again and nothing about the task changes, so restarts never mint review tasks (#43).
+    if let Some(tid) = task_id.as_deref() {
+        let task = resolve_task(conn, team_id, tid)?;
+        if task.reviewer_seat.as_deref().map(|r| r.trim().trim_start_matches('@')) == Some(seat_record.name.as_str()) {
+            return spawn_reviewer_for_task(conn, team_id, actor, now, seat_record, task, spec.as_deref(), warm_reuse);
+        }
+    }
+
     let task_record = if let Some(tid) = task_id.as_deref() {
         let task = resolve_task(conn, team_id, tid)?;
         refuse_if_finished(&task, "spawn")?;
@@ -473,5 +482,45 @@ fn exec_spawn_prepare(conn: &Connection, team_id: &str, actor: &Actor, now: &str
         next: Some("orcherd inbox".to_string()),
         audit_detail: None,
         data: ReceiptData::SpawnPrepared { seat: Box::new(seat_record), task: task_record.map(Box::new), dispatch: dispatch_record.map(Box::new), warm_reuse, model_check: None },
+    })
+}
+
+/// Bind a (re)spawned reviewer seat to the task it reviews: re-send the review request (with any
+/// extra brief first) and leave the task's assignee, status and dispatches untouched.
+#[allow(clippy::too_many_arguments)]
+fn spawn_reviewer_for_task(
+    conn: &Connection,
+    team_id: &str,
+    actor: &Actor,
+    now: &str,
+    seat_record: Seat,
+    task: Task,
+    extra_brief: Option<&str>,
+    warm_reuse: bool,
+) -> Result<OpOutcome> {
+    if task.status != TaskStatus::Review {
+        return Err(Error::validation(format!(
+            "seat '{}' is the reviewer of {}, which is {} and not in review yet; the reviewer is woken \
+             when the worker runs `orcherd done`. To start the seat now, spawn it without --task",
+            seat_record.name,
+            task.task_id,
+            task.status.as_str()
+        )));
+    }
+    if !warm_reuse && let Some(brief) = seat_record.standing_brief.as_deref().filter(|b| !b.trim().is_empty()) {
+        write_inbox(conn, team_id, &seat_record.name, actor.actor_name(), InboxKind::Notice, &seat_record.seat_id, "Your standing brief", brief, now)?;
+    }
+    let report = task.result.as_deref().filter(|r| !r.trim().is_empty()).unwrap_or("(the worker left no report)");
+    let body = match extra_brief.filter(|b| !b.trim().is_empty()) {
+        Some(brief) => format!("{brief}\n\n---\n\nWorker report:\n\n{report}"),
+        None => report.to_string(),
+    };
+    write_inbox(conn, team_id, &seat_record.name, actor.actor_name(), InboxKind::ReviewRequested, &task.task_id, &format!("Review requested: {}", task.title), &body, now)?;
+    Ok(OpOutcome {
+        team_id: team_id.to_string(),
+        ref_id: Some(task.task_id.clone()),
+        next: Some("orcherd inbox".to_string()),
+        audit_detail: Some(json!({ "reviewer_for": task.task_id }).to_string()),
+        data: ReceiptData::SpawnPrepared { seat: Box::new(seat_record), task: Some(Box::new(task)), dispatch: None, warm_reuse, model_check: None },
     })
 }

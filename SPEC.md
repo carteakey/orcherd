@@ -499,6 +499,8 @@ Seats & Dispatches:
                 [--worktree <current|new-child|new-top-level|path:DIR>]
                 [--on <hc_machine>] [--task <task_id>] [--spec-file <path>]
                 [--keep-open] [--resume [<session_id>]] [--retry-of <dispatch_id>] [--no-parent] [--json]
+                # --task <id> with the task's reviewer seat starts that reviewer: it re-sends the
+                # review request (task must be in `review`) and changes nothing on the task.
   orcherd seat list [--include-remote] [--json]
   orcherd seat show <seat> [--json]
   orcherd seat read <seat> [--lines <n>] [--json]
