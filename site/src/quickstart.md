@@ -1,0 +1,45 @@
+# Quickstart
+
+## Install
+
+You need [herdr-core](https://herdr.dev/) (`hc`) on your `PATH`: orcherd starts every agent in an `hc` terminal.
+
+```sh
+git clone https://github.com/carteakey/orcherd && cd orcherd
+cargo install --path crates/orcherd-cli --root ~/.local   # installs ~/.local/bin/orcherd
+orcherd skills install                                     # teaches your agents the commands
+orcherd mod install                                        # optional: the Herdr app team board
+```
+
+`skills install` puts the guide where Claude Code and `~/.agents/skills` agents find it. Seats on
+other harnesses don't need it to finish a task: every inbox read ends with a `Next` line naming the
+command to run.
+
+Reinstalling while teams run is safe: the daemon switches to the new binary by itself and the store
+migrates on first open. A binary older than the store refuses it rather than touching it, so update
+every machine together.
+
+## Run a team
+
+```sh
+# In your repo: a supervisor, a reviewer, a planner and three workers
+orcherd init --name shop --template review-crew --goal "Ship the checkout rewrite"
+
+# Two tasks; the second waits for the first
+orcherd task create --title "Cart API" --spec-file briefs/cart.md --reviewer vicesuper
+orcherd task create --title "Checkout UI" --spec-file briefs/ui.md --deps <task-1>
+
+# Start a worker in its own worktree on the first task
+orcherd spawn --seat zcode1 --agent claude --worktree new-child --task <task-1>
+
+# Keep doorbells flowing
+orcherd daemon start
+```
+
+From there the agents drive it. Watch with `orcherd status`, read the audit trail with
+`orcherd log`, and open the team board in the Herdr app (**Orcherd: team board** in the palette).
+
+## Where next
+
+- [How the primitives fit together](primitives/overview.md)
+- The full CLI contract lives in [SPEC.md](https://github.com/carteakey/orcherd/blob/main/SPEC.md#8-complete-cli-contract-orcherd).

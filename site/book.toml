@@ -1,0 +1,22 @@
+[book]
+title = "orcherd"
+description = "Run a team of coding agents across git worktrees and machines, on herdr-core."
+authors = ["Kartikey Chauhan"]
+language = "en"
+src = "src"
+
+[build]
+build-dir = "book"
+create-missing = false
+
+[output.html]
+default-theme = "light"
+preferred-dark-theme = "navy"
+additional-css = ["theme/orcherd.css"]
+git-repository-url = "https://github.com/carteakey/orcherd"
+edit-url-template = "https://github.com/carteakey/orcherd/edit/main/site/{path}"
+site-url = "/orcherd/"
+no-section-label = true
+
+[output.html.fold]
+enable = false
