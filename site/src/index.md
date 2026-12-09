@@ -1,0 +1,42 @@
+<div class="hero">
+  <img src="logo.svg" alt="orcherd logo" />
+  <h1>orcherd</h1>
+  <p>Run a team of coding agents (a supervisor, workers, and a blind reviewer) across git worktrees and machines, on <a href="https://herdr.dev/">herdr-core</a>.</p>
+  <div class="cta">
+    <a class="primary" href="quickstart.html">Quickstart</a>
+    <a href="primitives/overview.html">The primitives</a>
+    <a href="https://github.com/carteakey/orcherd">GitHub</a>
+  </div>
+</div>
+
+orcherd is one Rust binary with a SQLite store. Agents call it from their own terminals: workers
+read their brief with `orcherd inbox`, ask with `orcherd ask`, and hand in with `orcherd done`.
+Reviewers rule with `orcherd verdict`. The supervisor plans tasks, answers questions, and lands
+reviewed work with `orcherd land`. Every call is one transaction, so the team's state survives
+crashes, restarts, and closed windows.
+
+It works with any agent CLI that runs in a terminal (Claude Code, Codex, Antigravity, ZCode,
+OpenCode), and you can mix them in one team.
+
+## What makes it different
+
+<div class="cards">
+  <a href="primitives/seat.html"><strong>Warm, persistent seats</strong>Named agents stay signed in and keep their context across tasks instead of starting cold every time.</a>
+  <a href="primitives/inbox-and-doorbell.html"><strong>Payload-free doorbells</strong>Agents are never pasted prompts. They get one fixed line between turns and read their inbox.</a>
+  <a href="primitives/review.html"><strong>Blind review, enforced</strong>A task's reviewer can never be its builder. Three FIX rounds escalate to you.</a>
+  <a href="primitives/land.html"><strong>One-step landing</strong>Gates run in a throwaway worktree; main is fast-forwarded and pushed without touching anyone's checkout.</a>
+  <a href="primitives/gates.html"><strong>Decision gates</strong>A worker that needs a decision asks, ends its turn, and is woken with the answer.</a>
+  <a href="primitives/worktrees.html"><strong>Worktrees and machines</strong>Each builder gets its own worktree, on this machine or another one herdr-core knows.</a>
+</div>
+
+## The loop in five commands
+
+```sh
+orcherd inbox                                   # a worker reads its brief
+orcherd ask --question "Keep the old API?"      # blocks; the supervisor is woken
+orcherd reply <gate> --body-file answer.md      # the supervisor answers; the worker is woken
+orcherd done --result-file report.md            # the worker hands in; the reviewer is woken
+orcherd verdict <task> --verdict pass --body-file review.md
+```
+
+Nobody polls. `orcherd daemon` watches herdr-core and rings each agent when its turn is over.

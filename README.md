@@ -13,7 +13,8 @@
   <a href="#quickstart">Quickstart</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#commands">Commands</a> ·
-  <a href="SPEC.md">Spec</a>
+  <a href="SPEC.md">Spec</a> ·
+  <a href="https://carteakey.github.io/orcherd/">Docs</a>
 </p>
 
 ---

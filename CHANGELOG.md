@@ -1,0 +1,74 @@
+# Changelog
+
+## v0.2.0 (2026-12-08)
+
+The first release after real night-shift runs. Most of it makes unattended teams keep moving
+without a human watching: seats that report back reliably, landing in one step, and clear
+escalations when something stalls.
+
+Store schema: v8 (from v1). Migrations run on first open. A v0.1.0 binary refuses a v0.2.0 store, so update
+every machine together.
+
+### Supervising and landing
+
+- `orcherd land <task> --sha <commit> [--rebase] [--gate <cmd>]`: gates in a throwaway worktree,
+  fast-forwards main and pushes, completes the task and posts to the bulletin, in one idempotent
+  step (#5).
+- Per-task time and token budgets with a stop rule in the brief, and overrun alerts (#4).
+- Task priorities `P0`–`P3` and a per-seat work-in-progress limit (#3).
+- Live default reads (open tasks, unread posts) and non-destructive archiving, with optional
+  daemon retention (#2).
+- `task reopen` for another round on finished work; standing briefs with `seat brief`.
+- Single-seat `seat pause` / `seat resume` (#19).
+- `orcherd send` prints the team it resolved; `seat register` for remote peers that receive
+  doorbells (#21).
+- Opt-in supervisor prompt-cache keepalive (#15).
+
+### Keeping seats moving
+
+- The daemon nudges a seat that went idle mid-task without reporting, escalates it if it stays
+  silent (`unreported_idle`), and watches active dispatches for a frozen screen (#16).
+- Escalations for seats stuck `working` with an unchanged screen, and for seats that refuse their
+  doorbell for over a minute.
+- Doorbells skip stopped and dead seats (#14).
+- `orcherd status` shows each seat's live turn count; `max_warm_turns` recycles long-running seats
+  instead of reusing a drifted session (#20).
+- Every inbox read ends with a `Next` line naming the command to run, so a seat on any agent can
+  finish the protocol without the skill loaded; the doorbell points at it (#33).
+
+### Starting seats safely
+
+- Spawn preflight for permission, folder-trust and startup dialogs, with a screen excerpt in
+  `blocked` escalations, and an opt-in safe command profile (#6).
+- `spawn --model` checks the model on the agent's startup screen and fails loudly on a mismatch;
+  `orcherd preflight` compares the agent binary herdr-core runs with your shell's.
+- New worktrees start from a newer upstream without moving your local ref, and local Antigravity
+  seats inherit the repo's folder trust.
+- A seat keeps its worktree when `spawn` omits `--worktree`.
+
+### Herdr app
+
+- One Herdr space per team; local seats nest under their team's supervisor in the Agents list
+  (`--no-parent` keeps one flat) (#22).
+- The board mod: a wide two-column board with a live markdown bulletin, every team's live agents,
+  and independent scrolling.
+
+### Fixes
+
+- `done`, `verdict` and `ask` are refused on finished tasks; `verdict` requires `review`; `done`
+  refuses while supervisor messages are unread (#17, #18).
+- Reviewer blindness is enforced in `done` as well as at assignment.
+- `--request-id` receipts are scoped per team; replayed spawns don't relaunch.
+- The daemon reconnects to herdr-core with backoff and restarts dropped SSH tunnels.
+- `--json` errors are JSON; `team not found` names the store that has the team.
+
+### Docs
+
+- A documentation site for the primitives, built from `site/` with mdBook.
+- The bundled skill gains unattended-run field notes and a section asking agents to file what gets
+  in their way as `agent-feedback` issues.
+
+## v0.1.0 (2026-11-25)
+
+First tagged version: teams, seats, tasks with dependencies and blind review, gates, the bulletin,
+payload-free doorbells over herdr-core, worktrees, remote machines, and the Herdr app board.
