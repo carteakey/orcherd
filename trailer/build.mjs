@@ -123,14 +123,14 @@ if (a.extras) {
   const sq = path.join(BUILD, "orcherd-trailer-square.mp4");
   ff("-i", MASTER, "-loop", "1", "-framerate", "60", "-i", frame, "-filter_complex", "[0:v]scale=1080:608:flags=lanczos[v];[1:v][v]overlay=0:236:shortest=1,fps=60[o]", "-map", "[o]", "-map", "0:a?",
     "-c:v", "libx264", "-preset", "slow", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", sq);
-  // README loop: the blind-review joke (16.5 - 22.0), no sound
-  const L0 = 16.5, L1 = 22.0, loop = path.join(BUILD, "readme-loop");
+  // README loop: the self-review refusal (film 17.55 - 23.6, the scene's 16.5 - 22.0 slowed), no sound
+  const L0 = 17.55, L1 = 23.6, loop = path.join(BUILD, "readme-loop");
   ff("-ss", String(L0), "-to", String(L1), "-i", MASTER, "-an", "-vf", "fps=30,scale=960:-2:flags=lanczos", "-c:v", "libx264", "-preset", "slow", "-crf", "24", "-pix_fmt", "yuv420p", "-movflags", "+faststart", loop + ".mp4");
   ff("-ss", String(L0), "-to", String(L1), "-i", MASTER, "-vf", "fps=15,scale=720:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=48:stats_mode=diff[p];[b][p]paletteuse=dither=none", loop + ".gif");
   // poster (the title frame) and GitHub's 1280x640 social preview (the end card, cropped to 2:1)
   const pg = await openPage(browser, port);
-  await pg.evaluate(() => window.__seek(7.6)); await pg.screenshot({ path: path.join(BUILD, "poster.png") });
-  await pg.evaluate(() => window.__seek(33.5)); await pg.screenshot({ path: path.join(BUILD, "endcard.png") });
+  await pg.evaluate(() => window.__seek(7.75)); await pg.screenshot({ path: path.join(BUILD, "poster.png") });
+  await pg.evaluate(() => window.__seek(35.5)); await pg.screenshot({ path: path.join(BUILD, "endcard.png") });
   ff("-i", path.join(BUILD, "endcard.png"), "-vf", "crop=1920:960:0:60,scale=1280:640:flags=lanczos", path.join(BUILD, "social-preview.png"));
   console.log("extras  square, readme-loop.{mp4,gif}, poster.png, social-preview.png");
   await browser.close(); server.close(); process.exit(0);

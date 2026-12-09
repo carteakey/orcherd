@@ -6,17 +6,24 @@ licensing. Adapted from sortling's trailer/tools/mix.py.
 usage: python3 tools/mix.py [--music music/eleven-s22.flac] [--out build/mix.wav] [--stems]
 The master's loudness is checked again at the mux (build.mjs --mux): -14 LUFS, true peak -1.5 dBTP.
 """
-import argparse, json, os
+import argparse, json, os, subprocess, tempfile
 import numpy as np
 import soundfile as sf
 from scipy.signal import butter, sosfilt, fftconvolve, resample_poly
 import pyloudnorm as pyln
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SR, TOTAL, FRAME = 48000, 34.0, 1 / 60
+SR, FRAME = 48000, 1 / 60
 TRIM = 2.0          # the take's drop is at 8.0 s (tools/measure.py); the picture's is at 6.0, so the first 2 s go
-DROP, FINAL = 6.0, 30.0
-CRASH, BACK = 26.0, 27.0   # the score tape-stops into the crash and comes back on the beat at 27.0
+# the picture plays its own clock's 6.0 - 26.0 10% slower (scene.html: SLOW, W0, W1); the score is stretched over the
+# same span by the same factor, tempo only (ffmpeg atempo, pitch kept), so every beat stays a frame after its cut
+SLOW, W0, W1 = 1.1, 6.0, 26.0
+PAD = (W1 - W0) * (SLOW - 1)
+def film(s): return s if s < W0 else W0 + (s - W0) * SLOW if s < W1 else s + PAD
+TOTAL = film(34.0)
+DROP, FINAL0 = 6.0, 30.0           # in the score's own clock: the drop and the final chord
+FINAL = film(FINAL0)
+CRASH, BACK = film(26.0), film(27.0)   # the score tape-stops into the crash and comes back on the beat
 rnd = np.random.default_rng(7)
 
 
@@ -144,6 +151,20 @@ def tapestop(bed, t0, t1, slow=0.35):
     return bed
 
 
+def stretch(music):
+    """Slow the score's W0 - W1 (plus the frame of lead) by SLOW, pitch kept; the rest is untouched."""
+    i0, i1 = int(round((W0 + FRAME) * SR)), int(round((W1 + FRAME) * SR))
+    n = int(round((W1 - W0) * SLOW * SR))
+    with tempfile.TemporaryDirectory() as d:
+        a, b = os.path.join(d, "in.wav"), os.path.join(d, "out.wav")
+        sf.write(a, music[i0:i1].astype(np.float32), SR, subtype="FLOAT")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", a, "-af", f"atempo={1 / SLOW:.8f}", "-c:a", "pcm_f32le", b], check=True)
+        mid, _ = sf.read(b, always_2d=True)
+    mid = mid[:n] if len(mid) >= n else np.concatenate([mid, np.zeros((n - len(mid), 2))])
+    r = int(0.004 * SR); mid[:r] = mid[:r] * np.linspace(0, 1, r)[:, None] + music[i0:i0 + r] * np.linspace(1, 0, r)[:, None]
+    return np.concatenate([music[:i0], mid, music[i1:]])
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--music", default=os.path.join(HERE, "music/eleven-s22.flac"))
@@ -159,12 +180,20 @@ def main():
     idx = np.arange(0, len(m) - 1, hop)
     F = np.log1p(10 * np.abs(np.fft.rfft(np.stack([pad[i:i + nfft] * win for i in idx]), axis=1)))
     flux = np.concatenate([[0], np.maximum(0, np.diff(F, axis=0)).sum(1)]); times = idx / SR
-    beats = DROP + 0.5 * np.arange(int((FINAL - DROP) * 2) + 1)
+    beats = DROP + 0.5 * np.arange(int((FINAL0 - DROP) * 2) + 1)
     offs = np.arange(-0.08, 0.12, 0.001); score = [np.interp(beats + o, times, flux).sum() for o in offs]
     phase = offs[int(np.argmax(score))]
     s = int(round((phase - FRAME) * SR))
     music = music[s:] if s > 0 else np.concatenate([np.zeros((-s, 2)), music])
     print(f"score   trimmed {TRIM} s; beats sit {phase * 1000:+.0f} ms off the grid -> shifted so they land a frame after each cut")
+    music = stretch(music)
+    # check: the stretched beats against the film's grid over the slowed span
+    m = music.mean(1); pad = np.pad(m, (nfft // 2, nfft // 2)); idx = np.arange(0, len(m) - 1, hop)
+    F = np.log1p(10 * np.abs(np.fft.rfft(np.stack([pad[i:i + nfft] * win for i in idx]), axis=1)))
+    flux = np.concatenate([[0], np.maximum(0, np.diff(F, axis=0)).sum(1)]); times = idx / SR
+    grid = W0 + FRAME + 0.5 * SLOW * np.arange(int((W1 - W0) * 2))
+    offs = np.arange(-0.06, 0.06, 0.001); sc = [np.interp(grid + o, times, flux).sum() for o in offs]
+    print(f"stretch {W0}-{W1} s x{SLOW} -> {TOTAL:.1f} s; stretched beats sit {offs[int(np.argmax(sc))] * 1000:+.0f} ms from the film's grid (+1 frame)")
     n = int(TOTAL * SR); bed = np.zeros((n, 2)); bed[: min(n, len(music))] = music[:n]
     bed = tapestop(bed, CRASH + FRAME, BACK + FRAME)
     # the final chord (30.0) rings through the 4 s end card

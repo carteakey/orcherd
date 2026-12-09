@@ -36,7 +36,7 @@ img { display: block; user-select: none; }
 .chip.blocked { background: var(--err); border-color: var(--err); color: var(--ink); }
 .pane .bd { position: absolute; left: 26px; right: 26px; top: 78px; bottom: 18px; overflow: hidden; }
 .lines { position: absolute; left: 0; right: 0; top: 0; font-family: "JetBrains Mono", monospace; font-weight: 500; line-height: 1.45; color: #e6e1f3;
-  white-space: pre-wrap; word-break: break-all; }
+  white-space: pre-wrap; overflow-wrap: anywhere; }
 .ln { display: block; }
 .pr { color: var(--mint); font-weight: 700; }
 .dm { color: #8a83ad; }
@@ -74,7 +74,13 @@ img { display: block; user-select: none; }
 <div id="wrap"><div id="stage"></div></div>
 <script>
 "use strict";
-const W = 1920, H = 1080, FPS = 60, TOTAL = 34.0;
+const W = 1920, H = 1080, FPS = 60;
+// the scene is written in its own clock (0 - 34); the film plays 6.0 - 26.0 of it 10% slower (review round 2: more hold
+// on the features), so the film runs 36 s. tools/mix.py stretches the score over the same span by the same factor.
+const SLOW = 1.1, W0 = 6.0, W1 = 26.0, PAD = (W1 - W0) * (SLOW - 1);
+const toFilm = (s) => (s < W0 ? s : s < W1 ? W0 + (s - W0) * SLOW : s + PAD);
+const toScene = (f) => (f < W0 ? f : f < W0 + (W1 - W0) * SLOW ? W0 + (f - W0) / SLOW : f - PAD);
+const TOTAL = toFilm(34.0);
 const CAPTURE = new URLSearchParams(location.search).has("capture");
 const LOGO = "/assets/logo.svg";   // orcherd's own logo (build.mjs serves the repo root)
 const SITE = new URLSearchParams(location.search).get("site") || "carteakey.github.io/orcherd";
@@ -110,7 +116,7 @@ function wipe(e, t, t0, dur = 0.4) { const u = E.expoOut(prog(t, t0, t0 + dur));
 
 // ---------- sound events (tools/mix.py reads these) ----------
 const SFX = [];
-const sfx = (t, type, o = {}) => SFX.push({ t: +t.toFixed(4), type, ...o });
+const sfx = (t, type, o = {}) => SFX.push({ t: +toFilm(t).toFixed(4), type, ...o });
 
 // ---------- words: a word slams in at a, is cut at b ----------
 function words(parent, list, o = {}) {
@@ -184,8 +190,9 @@ function drawDissolve(p, color) {
 }
 const scenes = [];
 function scene(a, b, cls) { const root = el("div", "scene " + (cls || ""), stage); const s = { a, b, root, render: () => {} }; scenes.push(s); return s; }
-const T = "task-7240abbe44c5";
-const BELL = (kind) => `<span class="bl">[Orcherd] You have 1 unread item(s) (latest: ${kind} ${T}). Run: orcherd inbox, then follow its Next line</span>`;
+const T = "task-7240…";   // a real-format id (task-7240abbe44c5), shown cut so the beat reads at a glance
+// the doorbell (store.rs), its middle cut: "[Orcherd] You have 1 unread item(s) (latest: <kind> <ref>). Run: orcherd inbox, then follow its Next line"
+const BELL = `<span class="bl">[Orcherd] You have 1 unread item(s) … Run: orcherd inbox</span>`;
 const bellSVG = `<svg width="84" height="92" viewBox="0 0 21 23" shape-rendering="crispEdges"><path fill="#7cf0b0" d="M9 0h3v2h2v1h2v2h1v6h1v4h2v3H1v-3h2v-4h1V5h1V3h2V2h2z"/><path fill="#7cf0b0" d="M8 19h5v2h-1v1H9v-1H8z"/><path fill="#17142a" d="M7 6h2v6H7z"/></svg>`;
 
 // =====================================================================================
@@ -256,37 +263,28 @@ const bellSVG = `<svg width="84" height="92" viewBox="0 0 21 23" shape-rendering
 {
   const S = scene(8.0, 12.0, "dots"), root = S.root;
   const p = pane(root, { name: "super", sub: "supervisor · claude", w: 1700, h: 760, fs: 25 });
-  const out = [
-    'Team: app (team-5c3aaca26f4d)', 'Goal: Ship the export command', 'Workspace: /Users/you/src/app', 'Seats (6):',
-    '  - <span class="cb">super</span> [supervisor] agent=claude address=none unread=0',
-    '  - <span class="cb">vicesuper</span> [reviewer] agent=claude address=none unread=0',
-    '  - <span class="cb">planner</span> [planner] agent=opencode address=none unread=0',
-    '  - <span class="cb">zcode1</span> [worker] agent=antigravity address=none unread=0',
-    '  - <span class="cb">zcode2</span> [worker] agent=antigravity address=none unread=0',
-    '  - <span class="cb">zcode3</span> [worker] agent=antigravity address=none unread=0',
-    'Tasks (0) | Active Dispatches (0) | Pending Gates (0)', '<span class="dm">Next: orcherd status</span>'];
-  run(p, 8.05, 'orcherd init --name app --template review-crew --goal "Ship the export command"', out, { cps: 90, step: 0.03 });
-  state(p, 8.0, "working"); state(p, 9.4, "idle"); buildPane(p);
+  run(p, 8.05, 'orcherd init --name app --goal "Ship the export command"', ['Team: app', 'Goal: Ship the export command'], { cps: 110, step: 0.05 });
+  run(p, 8.85, "orcherd spawn --seat worker1 --agent antigravity --worktree new-child", ['Seat <span class="cb">`worker1`</span> (worker)'], { cps: 120, gap: 0.08 });
+  state(p, 8.0, "working"); state(p, 9.6, "idle"); buildPane(p);
 
   // the team: seat cards pop on the beat (9.75 super, 10.25 workers, 10.75 reviewer), the task drops at 11.25
   const card = (n, r, a, wt) => el("div", "abs card", root, `<div class="n">${n}</div><div class="r">${r}</div><div class="a">agent=${a}</div>${wt ? '<div class="wt">--worktree new-child</div>' : ""}`);
   const C = [
     { e: card("super", "supervisor", "claude"), x: 760, y: 90, t: 9.75 },
-    { e: card("zcode1", "worker", "antigravity", 1), x: 110, y: 470, t: 10.25 },
-    { e: card("zcode2", "worker", "antigravity", 1), x: 540, y: 470, t: 10.33 },
-    { e: card("zcode3", "worker", "antigravity", 1), x: 970, y: 470, t: 10.41 },
+    { e: card("worker1", "worker", "antigravity", 1), x: 110, y: 470, t: 10.25 },
+    { e: card("worker2", "worker", "antigravity", 1), x: 540, y: 470, t: 10.33 },
+    { e: card("worker3", "worker", "antigravity", 1), x: 970, y: 470, t: 10.41 },
     { e: card('<span class="m">vicesuper</span>', "reviewer", "claude"), x: 1410, y: 470, t: 10.75 },
-    { e: card("planner", "planner", "opencode"), x: 1260, y: 90, t: 9.9 },
   ];
   C.forEach((c, i) => sfx(c.t, "pop", { n: i }));
-  const wires = el("div", "abs", root, `<svg width="1920" height="1080" style="display:block">${C.slice(1, 5).map((c) =>
+  const wires = el("div", "abs", root, `<svg width="1920" height="1080" style="display:block">${C.slice(1).map((c) =>
     `<path d="M960 330 V 400 H ${c.x + 200} V 470" fill="none" stroke="#433a6b" stroke-width="4" stroke-dasharray="10 10"/>`).join("")}</svg>`);
-  const task = el("div", "abs task", root, `<b>Task ${T}</b> [P2] [assigned]\n<b>Add export --json</b>\nAssignee: zcode1 | Reviewer: vicesuper`);
+  const task = el("div", "abs task", root, `<b>Task ${T}</b> [P2] [assigned]\n<b>Add export --json</b>\nAssignee: worker1 | Reviewer: vicesuper`);
   task.style.zIndex = 5; sfx(11.25, "whoosh", { len: 0.3 }); sfx(11.5, "card", {});
   const ws = words(root, [[9.75, 10.25, "a supervisor.", { quiet: 1 }], [10.25, 10.75, "workers, own worktrees.", { quiet: 1 }],
     [10.75, 11.25, 'a <span class="m">separate</span> reviewer.', { quiet: 1 }], [11.25, 12.0, "one board.", { quiet: 1 }]], { x: 110, y: 860, size: 110 });
   S.render = (t) => {
-    const out1 = E.expoIn(prog(t, 9.5, 9.75));
+    const out1 = E.expoIn(prog(t, 9.58, 9.75));
     put(p.root, { x: 110, y: 160 - out1 * 1100 }); drawPane(p, t);
     C.forEach((c) => { const u = spring(t - c.t, 0.55, 18); put(c.e, { x: c.x, y: c.y + (1 - u) * 60, s: 0.85 + 0.15 * u, o: t >= c.t ? 1 : 0 }); });
     wires.style.opacity = t >= 10.25 ? 1 : 0;
@@ -297,39 +295,37 @@ const bellSVG = `<svg width="84" height="92" viewBox="0 0 21 23" shape-rendering
 }
 
 // =====================================================================================
-// D+E. nobody polls (12 - 16.5), review (16.5 - 22): two panes, zcode1 and vicesuper
+// D+E. nobody polls (12 - 16.5), review (16.5 - 22): two panes, worker1 and vicesuper
 // =====================================================================================
 {
   const S = scene(12.0, 22.0, "dots"), root = S.root;
-  const z = pane(root, { name: "zcode1", sub: "worker · antigravity", w: 880, h: 680, fs: 22 });
+  const z = pane(root, { name: "worker1", sub: "worker · antigravity", w: 880, h: 680, fs: 22 });
   const v = pane(root, { name: "vicesuper", sub: "reviewer · claude", w: 880, h: 680, fs: 22 });
-  // zcode1 works, reports, goes idle
+  // worker1 works, reports, goes idle
   state(z, 12.0, "working");
-  run(z, 12.1, "cargo test", ['running 14 tests', '<span class="dm">test export::csv_default ... ok</span>', '<span class="dm">test export::json_flag ... ok</span>',
-    '<span class="dm">test export::json_roundtrip ... ok</span>', 'test result: <span class="pr">ok</span>. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s'], { cps: 40, step: 0.07 });
-  run(z, 13.4, "orcherd done --result-file report.md", [`Task ${T} settled -> [review] (unblocked: [])`, '<span class="dm">Next: End your turn.</span>'], { cps: 60 });
+  run(z, 12.1, "cargo test", ['running 14 tests', 'test result: <span class="pr">ok</span>. 14 passed; 0 failed'], { cps: 40, step: 0.25 });
+  run(z, 13.4, "orcherd done --result-file report.md", [`Task ${T} settled -> [review]`], { cps: 60 });
   state(z, 14.3, "idle");
-  // the doorbell: only now that zcode1's turn is over does vicesuper's bell ring
-  line(v, 14.75, BELL("review_requested"), "bell");
+  // the doorbell: only now that worker1's turn is over does vicesuper's bell ring
+  line(v, 14.75, BELL, "bell");
   state(v, 15.0, "working");
-  run(v, 15.25, "orcherd inbox", ['Inbox (1 item(s)):', `--- [seq 2] inb-f57765e1314a (review_requested) from zcode1 ref=${T} ---`,
-    '<span class="cb">Subject: Review requested: Add export --json</span>', 'export --json added; 14 tests pass'], { cps: 50, step: 0.06 });
+  run(v, 15.25, "orcherd inbox", ['Inbox (1 item(s)):', '<span class="cb">Subject: Review requested: Add export --json</span>', 'export --json added; 14 tests pass'], { cps: 50, step: 0.08 });
   state(v, 16.2, "idle");
   // review: the builder tries to pass its own task
   state(z, 16.5, "working");
-  run(z, 16.55, `orcherd verdict ${T} --verdict pass --body-file lgtm.md`, ['<span class="er">orcherd error:</span> <span class="er">reviewer blindness invariant violated: seat \'zcode1\' cannot both build and review the same task</span>'], { cps: 75, gap: 0.18 });
+  run(z, 16.55, `orcherd verdict ${T} --verdict pass --body-file lgtm.md`, ['<span class="er">orcherd error:</span> <span class="er">reviewer blindness invariant violated: seat \'worker1\' cannot both build and review the same task</span>'], { cps: 75, gap: 0.18 });
   state(z, 18.3, "idle");
   state(v, 18.3, "working");
-  run(v, 18.35, `orcherd verdict ${T} --verdict fix --body-file review.md`, [`Verdict recorded for ${T} -> [in_progress] (escalated=false, unblocked=[])`], { cps: 100 });
+  run(v, 18.35, `orcherd verdict ${T} --verdict fix --body-file review.md`, [`Verdict recorded for ${T} -> [in_progress]`], { cps: 100 });
   state(v, 19.3, "idle");
-  line(z, 19.4, BELL("verdict"), "bell");
+  line(z, 19.4, BELL, "bell");
   state(z, 19.6, "working");
-  run(z, 19.65, "orcherd inbox", [`--- [seq 4] inb-805901b16545 (verdict) from vicesuper ref=${T} ---`, '<span class="cb">Subject: Verdict FIX (round 1): Add export --json</span>', 'Missing test for empty export.'], { cps: 70, step: 0.06 });
-  run(z, 20.35, "orcherd done --result-file report.md", [`Task ${T} settled -> [review] (unblocked: [])`], { cps: 110 });
+  run(z, 19.65, "orcherd inbox", ['<span class="cb">Subject: Verdict FIX (round 1): Add export --json</span>', 'Missing test for empty export.'], { cps: 70, step: 0.08 });
+  run(z, 20.35, "orcherd done --result-file report.md", [`Task ${T} settled -> [review]`], { cps: 110 });
   state(z, 20.85, "idle");
-  line(v, 20.9, BELL("review_requested"), "bell");
+  line(v, 20.9, BELL, "bell");
   state(v, 21.0, "working");
-  run(v, 21.05, `orcherd verdict ${T} --verdict pass --body-file review.md`, [`Verdict recorded for ${T} -> <span class="pr">[completed]</span> (escalated=false, unblocked=[])`], { cps: 140, gap: 0.08 });
+  run(v, 21.05, `orcherd verdict ${T} --verdict pass --body-file review.md`, [`Verdict recorded for ${T} -> <span class="pr">[completed]</span>`], { cps: 140, gap: 0.08 });
   sfx(21.5, "success", {});
   state(v, 21.75, "idle");
   buildPane(z); buildPane(v);
@@ -350,7 +346,7 @@ const bellSVG = `<svg width="84" height="92" viewBox="0 0 21 23" shape-rendering
     const ring = (b, t0, x) => { const u = prog(t, t0 - 0.3, t0 + 0.7); if (u <= 0 || u >= 1) { b.style.opacity = 0; return; }
       const dn = spring(t - (t0 - 0.3), 0.5, 20), sw = t > t0 ? Math.sin((t - t0) * 30) * 22 * Math.exp(-(t - t0) * 5) : 0;
       put(b, { x, y: 236 - (1 - dn) * 120, r: sw, o: 1 }); };
-    // one bell on screen at a time: vicesuper at 14.75 and 20.9, zcode1 at 19.4
+    // one bell on screen at a time: vicesuper at 14.75 and 20.9, worker1 at 19.4
     if (t < 17) ring(bell, 14.75, 1760); else ring(bell, 20.9, 1760);
     ring(bell2, 19.4, 840);
     const su = spring(t - 17.75, 0.45, 26);
@@ -367,25 +363,22 @@ const bellSVG = `<svg width="84" height="92" viewBox="0 0 21 23" shape-rendering
   const p = pane(root, { name: "super", sub: "supervisor · claude", w: 1700, h: 440, fs: 26 });
   state(p, 22.0, "working");
   run(p, 22.1, `orcherd land ${T} --sha d4fd05c`, [
-    `<span class="cb">Landed ${T} -> main</span> \`d4fd05cfe434572bf197c7ab2f7cba5c51afb3e5\` (pushed=true, bulletin=post-b052c7cd7dba, unblocked=[])`,
-    '  <span class="pr">[PASS]</span> `cargo test` (41.3s)'], { cps: 60, gap: 0.35, step: 0.06 });
+    `<span class="cb">Landed ${T} -> main</span>`, '  <span class="pr">[PASS]</span> `cargo test` (41.3s)'], { cps: 60, gap: 0.35, step: 0.1 });
   state(p, 23.5, "idle");
   // the mess's stuck sign-in, paid off: a seat blocked on a dialog is escalated to the supervisor
   // (subject from orcherd-core/src/apply/daemon.rs, doorbell from store.rs; the dialog detail is hc's and is left out)
-  const D = "disp-5a0e1c7b93d2";
-  line(p, 24.5, `<span class="bl">[Orcherd] You have 1 unread item(s) (latest: escalation ${D}). Run: orcherd inbox, then follow its Next line</span>`, "bell");
+  line(p, 24.5, BELL, "bell");
   state(p, 24.7, "working");
-  run(p, 24.75, "orcherd inbox", [`--- [seq 9] inb-2c81f07d4e5a (escalation) from zcode2 ref=${D} ---`, '<span class="cb">Subject: Seat \'zcode2\' is blocked (blocked)</span>'], { cps: 60, step: 0.08 });
+  run(p, 24.75, "orcherd inbox", ['Inbox (1 item(s)):', '<span class="cb">Subject: Seat \'worker2\' is blocked (blocked)</span>'], { cps: 60, step: 0.1 });
   state(p, 25.6, "idle"); buildPane(p);
-  const H0 = ["9c6b25e", "4e1f0a2", "b7d93c1", "d4fd05c"], GX = (i) => 300 + i * 420, GY = 900;
+  const H0 = [0, 1, 2, 3], GX = (i) => 300 + i * 420, GY = 900;
   const graph = el("div", "abs", root, `<svg width="1920" height="1080" style="display:block">
     <path d="M${GX(0)} ${GY} H ${GX(2)}" stroke="#a49dc4" stroke-width="8"/>
     <path id="ff" d="M${GX(2)} ${GY} H ${GX(3)}" stroke="#7cf0b0" stroke-width="8" stroke-dasharray="18 14"/>
     ${H0.map((h, i) => `<circle cx="${GX(i)}" cy="${GY}" r="26" fill="${i === 3 ? "#7cf0b0" : "#2c2548"}" stroke="${i === 3 ? "#7cf0b0" : "#a49dc4"}" stroke-width="8"/>`).join("")}
-    ${H0.map((h, i) => `<text x="${GX(i)}" y="${GY + 80}" text-anchor="middle" font-family="JetBrains Mono" font-weight="500" font-size="30" fill="${i === 3 ? "#7cf0b0" : "#a49dc4"}">${h}</text>`).join("")}
   </svg>`);
   const ff = graph.querySelector("#ff");
-  const br = el("div", "abs", root, "zcode1"); br.style.cssText += "font:500 26px 'JetBrains Mono';color:var(--ink);background:var(--mint);padding:8px 16px;border-radius:10px";
+  const br = el("div", "abs", root, "worker1"); br.style.cssText += "font:500 26px 'JetBrains Mono';color:var(--ink);background:var(--mint);padding:8px 16px;border-radius:10px";
   const mainTag = el("div", "abs", root, "main"); mainTag.style.cssText += "font:700 30px 'JetBrains Mono';color:var(--ink);background:var(--cream);padding:10px 20px;border-radius:12px;box-shadow:0 6px 0 var(--shadow)";
   sfx(23.6, "whoosh", { len: 0.3 }); sfx(23.85, "land", {}); sfx(25.6, "riser", { len: 0.4 });
   const ws = words(root, [[22.0, 23.85, "land it.", { quiet: 1 }], [23.85, 24.5, 'main <span class="m">fast-forwards.</span>', { quiet: 1 }], [24.5, 26.25, 'stuck on a sign-in? <span class="m">escalated.</span>', { g: -6 }]], { x: 110, y: 90, size: 120 });
@@ -411,16 +404,15 @@ const bellSVG = `<svg width="84" height="92" viewBox="0 0 21 23" shape-rendering
   const ws = words(root, [[26.5, 27.25, "crash.", { size: 220 }], [27.25, 28.1, "it's all in SQLite.", { size: 150 }]], { x: 110, y: 400 });
   const db = el("div", "abs", root, "store.sqlite3"); db.style.cssText += "font:500 40px 'JetBrains Mono';color:var(--mint);border:3px dashed var(--leg);padding:12px 22px;border-radius:12px";
   const p = pane(root, { name: "super", sub: "supervisor · claude (restarted)", w: 1700, h: 640, fs: 24 });
-  run(p, 28.15, "orcherd status", ['Team: app (team-5c3aaca26f4d)', 'Goal: Ship the export command', 'Seats (6):',
-    '  - super [supervisor] agent=claude address=core:t21 unread=0 turns=31',
-    '  - vicesuper [reviewer] agent=claude address=core:t2r unread=0 turns=4',
-    '  - planner [planner] agent=opencode address=none unread=0',
-    '  - zcode1 [worker] agent=antigravity address=core:t2s unread=0 turns=9',
-    '  - <span class="cb">zcode2</span> [worker] agent=antigravity address=core:t2u unread=0 turns=6',
-    '  - zcode3 [worker] agent=antigravity address=none unread=0',
+  run(p, 28.15, "orcherd status", ['Team: app', 'Seats (5):',
+    '  - super [supervisor] agent=claude',
+    '  - worker1 [worker] agent=antigravity',
+    '  - <span class="cb">worker2</span> [worker] agent=antigravity',
+    '  - worker3 [worker] agent=antigravity',
+    '  - vicesuper [reviewer] agent=claude',
     'Tasks (2) | Active Dispatches (1) | Pending Gates (0)',
-    `  - ${T} [P2] <span class="pr">[completed]</span> Add export --json (assignee: zcode1, reviewer: vicesuper)`,
-    '  - <span class="cb">task-3f1c92d0a7e1 [P2] [in_progress] Add import --dry-run (assignee: zcode2, reviewer: vicesuper)</span>'], { cps: 55, step: 0.035 });
+    `  - ${T} [P2] <span class="pr">[completed]</span> Add export --json`,
+    '  - <span class="cb">task-3f1c… [P2] [in_progress] Add import --dry-run</span>'], { cps: 55, step: 0.04 });
   state(p, 28.1, "working"); state(p, 28.95, "idle"); buildPane(p);
   const ws2 = words(root, [[28.9, 30.0, 'the team carries <span class="m">on.</span>', { size: 110 }]], { x: 110, y: 70 });
   sfx(28.1, "boot", {});
@@ -464,7 +456,7 @@ function render(t) {
 sfx(26.0, "crt", {}); sfx(26.0, "tapestop", { len: 1.0 });
 SFX.sort((a, b) => a.t - b.t);
 window.__TOTAL_DURATION__ = TOTAL; window.__FPS__ = FPS; window.__SFX__ = SFX;
-window.__seek = (t) => render(t);
+window.__seek = (t) => render(toScene(t));
 window.__ready = Promise.all([document.fonts.ready, ...[...document.images].map((i) => i.decode().catch(() => {}))]).then(() => render(0));
 
 // ---------- live preview ----------
@@ -478,7 +470,7 @@ if (!CAPTURE) {
   const audio = new Audio(q.get("audio") || "build/mix.wav"); let playing = false;
   const sc = document.getElementById("sc"), tc = document.getElementById("tc"), pp = document.getElementById("pp");
   let t = parseFloat(q.get("t") || "0"); sc.value = t;
-  const show = () => { render(t); sc.value = t; tc.textContent = t.toFixed(2); };
+  const show = () => { render(toScene(t)); sc.value = t; tc.textContent = t.toFixed(2); };
   pp.onclick = () => { playing = !playing; pp.textContent = playing ? "pause" : "play"; if (playing) { audio.currentTime = t; audio.play().catch(() => {}); } else audio.pause(); };
   sc.oninput = () => { t = parseFloat(sc.value); audio.currentTime = t; show(); };
   let last = performance.now();
