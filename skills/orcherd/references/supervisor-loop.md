@@ -24,8 +24,8 @@ Break multi-step work into a DAG in the task board so dependent steps unblock au
 
 ```text
 ORCHERD task create --title "1.1 Scaffold types" --priority P0 --spec-file specs/1.1.md --json
-ORCHERD task create --title "1.2 Move wire Op/Reply" --priority P1 --spec-file specs/1.2.md --deps T-01 --reviewer vicesuper --json
-ORCHERD task create --title "1.3 Move SQLite store" --priority P2 --spec-file specs/1.3.md --deps T-01 --reviewer vicesuper --json
+ORCHERD task create --title "1.2 Move wire Op/Reply" --priority P1 --spec-file specs/1.2.md --deps T-01 --reviewer reviewer --json
+ORCHERD task create --title "1.3 Move SQLite store" --priority P2 --spec-file specs/1.3.md --deps T-01 --reviewer reviewer --json
 ORCHERD task update <task_id> --priority P0 --json
 ORCHERD task list --ready --json
 ```
@@ -37,13 +37,13 @@ On every supervisor wake:
 2. Run `ORCHERD task list --ready` and assign or `spawn` every newly unblocked task onto an idle worker seat.
 3. Run the **pre-idle check**: confirm every idle worker seat either holds an active dispatch or there are no `ready` tasks remaining, then end your turn.
 
-## Tiered review (`super` + `vicesuper` / `gauntlet`)
+## Tiered review (`super` + `reviewer` / `gauntlet`)
 
 Match review depth to risk so supervisor and reviewer tokens go where bugs hide:
 
 | Surface | Review tier | How to verify |
 | --- | --- | --- |
-| **High-risk**: storage schema/migrations, wake/doorbell delivery, wire protocols, auth/security, destructive git/FS ops, media cuts requiring blind QA | **Full diff / blind review** (`--reviewer vicesuper` or `--reviewer gauntlet`) | Reviewer inspects `git show <sha>` (or a clean worktree at `<sha>`), reproduces the claim, and posts `ORCHERD verdict <task_id> --verdict pass\|fix\|escalate`. |
+| **High-risk**: storage schema/migrations, wake/doorbell delivery, wire protocols, auth/security, destructive git/FS ops, media cuts requiring blind QA | **Full diff / blind review** (`--reviewer reviewer` or `--reviewer gauntlet`) | Reviewer inspects `git show <sha>` (or a clean worktree at `<sha>`), reproduces the claim, and posts `ORCHERD verdict <task_id> --verdict pass\|fix\|escalate`. |
 | **Low-risk**: isolated unit tests, docs, CLI help text, copy edits, pure refactors with unchanged contracts | **Gate + report review** (omit `--reviewer`) | Supervisor verifies green test/lint gates and the structured `--result-file` report (branch, SHA, diffstat, exact commands & pass counts, what was not run, risks). |
 
 Rules for blind review:

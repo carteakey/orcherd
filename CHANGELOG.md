@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The `review-crew` template's seats have plainer names: the builders are `worker1`, `worker2` and
+  `worker3` (were `zcode1-3`, which read as ZCode seats though they default to Antigravity), and the
+  reviewer is `reviewer` (was `vicesuper`). Existing teams keep their seat names.
+
 ## v0.2.1 (2026-12-08)
 
 Packaging, plus one fix so Homebrew upgrades work.

@@ -1,6 +1,6 @@
 # Seat
 
-A **seat** is a durable, named member of a team: `super`, `vicesuper`, `zcode1`, `builder-a`. It
+A **seat** is a durable, named member of a team: `super`, `reviewer`, `worker1`, `builder-a`. It
 outlives any single task. That is the point: an agent that is already running stays signed in and
 keeps its context, so the next task starts warm instead of cold.
 
@@ -15,7 +15,7 @@ A seat holds:
 ## Starting and reusing seats
 
 ```sh
-orcherd spawn --seat zcode1 --agent claude --worktree new-child --task <task>
+orcherd spawn --seat worker1 --agent claude --worktree new-child --task <task>
 ```
 
 - **Cold start**: no live terminal, so orcherd prepares the worktree, starts the agent in a new

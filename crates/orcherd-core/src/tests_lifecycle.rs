@@ -85,8 +85,8 @@ fn spawn_and_bind(store: &mut Store, team_id: &str, seat: &str, machine: Option<
 #[test]
 fn seat_stop_and_release_clear_seat_address_and_reject_ambiguous_prefix() {
     let (mut store, team_id) = setup_team();
-    let (_, d1) = spawn_and_bind(&mut store, &team_id, "zcode1", Some("m1"), "t8");
-    let (_, _d2) = spawn_and_bind(&mut store, &team_id, "zcode2", None, "t9");
+    let (_, d1) = spawn_and_bind(&mut store, &team_id, "worker1", Some("m1"), "t8");
+    let (_, _d2) = spawn_and_bind(&mut store, &team_id, "worker2", None, "t9");
 
     // Ambiguous dispatch prefix must return AmbiguousPrefix instead of falling through.
     let err = store
@@ -106,7 +106,7 @@ fn seat_stop_and_release_clear_seat_address_and_reject_ambiguous_prefix() {
         .apply(
             &human(),
             RequestEnvelope::new(Op::SeatStop {
-                target: "zcode2".to_owned(),
+                target: "worker2".to_owned(),
                 reason: Some("user_stopped".to_owned()),
             })
             .with_team(&team_id),
@@ -134,7 +134,7 @@ fn seat_stop_and_release_clear_seat_address_and_reject_ambiguous_prefix() {
     let ReceiptData::Seat(z1) = store
         .apply(
             &human(),
-            RequestEnvelope::new(Op::SeatShow { seat: "zcode1".to_owned() }).with_team(&team_id),
+            RequestEnvelope::new(Op::SeatShow { seat: "worker1".to_owned() }).with_team(&team_id),
         )
         .unwrap()
         .data
@@ -147,11 +147,11 @@ fn seat_stop_and_release_clear_seat_address_and_reject_ambiguous_prefix() {
 #[test]
 fn seat_abandon_returns_task_ready_and_clears_unread_dispatch_inbox() {
     let (mut store, team_id) = setup_team();
-    let (task_id, disp_id) = spawn_and_bind(&mut store, &team_id, "zcode1", None, "t8");
+    let (task_id, disp_id) = spawn_and_bind(&mut store, &team_id, "worker1", None, "t8");
 
     assert!(
         store
-            .list_undelivered_inbox(&team_id, "zcode1")
+            .list_undelivered_inbox(&team_id, "worker1")
             .unwrap()
             .iter()
             .any(|i| i.kind == InboxKind::Dispatch && i.ref_id == disp_id)
@@ -185,7 +185,7 @@ fn seat_abandon_returns_task_ready_and_clears_unread_dispatch_inbox() {
     // Neither undelivered nor unread inbox should carry the abandoned dispatch item.
     assert!(
         store
-            .list_undelivered_inbox(&team_id, "zcode1")
+            .list_undelivered_inbox(&team_id, "worker1")
             .unwrap()
             .iter()
             .all(|i| i.ref_id != disp_id)
@@ -194,7 +194,7 @@ fn seat_abandon_returns_task_ready_and_clears_unread_dispatch_inbox() {
         .apply(
             &Actor::Seat {
                 team_id: Some(team_id.clone()),
-                seat_name: "zcode1".to_owned(),
+                seat_name: "worker1".to_owned(),
                 terminal: None,
             },
             RequestEnvelope::new(Op::InboxRead { peek: true, seat: None, limit: None })
@@ -218,14 +218,14 @@ fn seat_pause_and_resume_affect_only_target_seat_and_require_supervisor() {
     // Non-supervisor worker cannot pause or resume seats.
     let worker = Actor::Seat {
         team_id: Some(team_id.clone()),
-        seat_name: "zcode1".to_owned(),
+        seat_name: "worker1".to_owned(),
         terminal: None,
     };
     let err = store
         .apply(
             &worker,
             RequestEnvelope::new(Op::SeatPause {
-                seat: "zcode2".to_owned(),
+                seat: "worker2".to_owned(),
                 reason: Some("hold".to_owned()),
             })
             .with_team(&team_id),
@@ -233,7 +233,7 @@ fn seat_pause_and_resume_affect_only_target_seat_and_require_supervisor() {
         .unwrap_err();
     assert!(matches!(err, Error::PermissionDenied(_)), "expected permission denied, got {err:?}");
 
-    // Supervisor can pause zcode1 without freezing the team or affecting zcode2.
+    // Supervisor can pause worker1 without freezing the team or affecting worker2.
     let super_actor = Actor::Seat {
         team_id: Some(team_id.clone()),
         seat_name: "super".to_owned(),
@@ -243,7 +243,7 @@ fn seat_pause_and_resume_affect_only_target_seat_and_require_supervisor() {
         .apply(
             &super_actor,
             RequestEnvelope::new(Op::SeatPause {
-                seat: "zcode1".to_owned(),
+                seat: "worker1".to_owned(),
                 reason: Some("Stop and read updated brief".to_owned()),
             })
             .with_team(&team_id),
@@ -263,8 +263,8 @@ fn seat_pause_and_resume_affect_only_target_seat_and_require_supervisor() {
         panic!("expected TeamStatus");
     };
     assert!(proj.team.paused_at.is_none(), "team must remain unfrozen");
-    assert!(proj.seats.iter().find(|s| s.name == "zcode1").unwrap().paused_at.is_some());
-    assert!(proj.seats.iter().find(|s| s.name == "zcode2").unwrap().paused_at.is_none());
+    assert!(proj.seats.iter().find(|s| s.name == "worker1").unwrap().paused_at.is_some());
+    assert!(proj.seats.iter().find(|s| s.name == "worker2").unwrap().paused_at.is_none());
 
     // A Notice inbox item was queued for the paused seat.
     let ReceiptData::Inbox(items) = store
@@ -280,11 +280,11 @@ fn seat_pause_and_resume_affect_only_target_seat_and_require_supervisor() {
     };
     assert!(items.iter().any(|i| i.kind == InboxKind::Notice && i.body.contains("updated brief")));
 
-    // Supervisor resumes zcode1; paused_at clears.
+    // Supervisor resumes worker1; paused_at clears.
     let ReceiptData::Seat(resumed) = store
         .apply(
             &super_actor,
-            RequestEnvelope::new(Op::SeatResume { seat: "zcode1".to_owned() }).with_team(&team_id),
+            RequestEnvelope::new(Op::SeatResume { seat: "worker1".to_owned() }).with_team(&team_id),
         )
         .unwrap()
         .data
@@ -422,7 +422,7 @@ fn stopped_seat_with_none_address_never_raises_doorbell_escalation() {
         .apply(
             &super_actor,
             RequestEnvelope::new(Op::Send {
-                to: "zcode1".to_string(),
+                to: "worker1".to_string(),
                 subject: "Heads up".to_string(),
                 body: "Waiting for next spawn.".to_string(),
             })
@@ -433,7 +433,7 @@ fn stopped_seat_with_none_address_never_raises_doorbell_escalation() {
         .apply(
             &human(),
             RequestEnvelope::new(Op::DaemonRecordDoorbell {
-                seat: "zcode1".to_string(),
+                seat: "worker1".to_string(),
                 rung_through_seq: 1,
                 outcome: DoorbellOutcome::Unreachable,
             })
@@ -450,7 +450,7 @@ fn stopped_seat_with_none_address_never_raises_doorbell_escalation() {
         .apply(
             &human(),
             RequestEnvelope::new(Op::SeatRebind {
-                seat: "zcode1".to_string(),
+                seat: "worker1".to_string(),
                 address: Address::Core {
                     machine: None,
                     terminal: "t9".to_string(),
@@ -463,7 +463,7 @@ fn stopped_seat_with_none_address_never_raises_doorbell_escalation() {
         .apply(
             &human(),
             RequestEnvelope::new(Op::DaemonRecordDoorbell {
-                seat: "zcode1".to_string(),
+                seat: "worker1".to_string(),
                 rung_through_seq: 1,
                 outcome: DoorbellOutcome::Unreachable,
             })

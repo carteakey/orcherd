@@ -254,7 +254,7 @@ mod tests {
             .apply(
                 &human,
                 RequestEnvelope::new(Op::SpawnPrepare {
-                    seat: "zcode1".to_owned(),
+                    seat: "worker1".to_owned(),
                     role: Some(SeatRole::Worker),
                     agent: Some("zcode".to_owned()),
                     model: None,

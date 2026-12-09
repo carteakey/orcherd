@@ -449,7 +449,7 @@ mod tests {
             .apply(
                 &human,
                 RequestEnvelope::new(Op::SpawnPrepare {
-                    seat: "zcode1".to_owned(),
+                    seat: "worker1".to_owned(),
                     role: Some(SeatRole::Worker),
                     agent: Some("antigravity".to_owned()),
                     model: None,
@@ -476,7 +476,7 @@ mod tests {
             .apply(
                 &human,
                 RequestEnvelope::new(Op::SpawnBindAddress {
-                    seat: "zcode1".to_owned(),
+                    seat: "worker1".to_owned(),
                     dispatch_id: Some(disp.dispatch_id.clone()),
                     address: Address::Core {
                         machine: None,
@@ -499,7 +499,7 @@ mod tests {
         // Asking a gate blocks the task: active_work_target returns None.
         let worker = Actor::Seat {
             team_id: Some(team_id.clone()),
-            seat_name: "zcode1".to_owned(),
+            seat_name: "worker1".to_owned(),
             terminal: None,
         };
         let ReceiptData::Gate(gate) = store
@@ -557,7 +557,7 @@ mod tests {
             )
             .unwrap();
 
-        // Create a task assigned to zcode1 with reviewer `vicesuper` and hand it in to enter `review`.
+        // Create a task assigned to worker1 with reviewer `reviewer` and hand it in to enter `review`.
         let ReceiptData::Task(rev_task) = store
             .apply(
                 &human,
@@ -565,8 +565,8 @@ mod tests {
                     title: Some("Reviewed work".to_owned()),
                     spec: "Build and submit".to_owned(),
                     deps: vec![],
-                    reviewer: Some("vicesuper".to_owned()),
-                    assign: Some("zcode1".to_owned()),
+                    reviewer: Some("reviewer".to_owned()),
+                    assign: Some("worker1".to_owned()),
                     issue_ref: None,
                     parent_id: None,
                     placement: None,
@@ -611,7 +611,7 @@ mod tests {
         let reviewer = proj
             .seats
             .iter()
-            .find(|s| s.name == "vicesuper")
+            .find(|s| s.name == "reviewer")
             .unwrap()
             .clone();
         let rev_target = active_work_target(&proj, &reviewer).expect("reviewer target");
@@ -624,7 +624,7 @@ mod tests {
             .apply(
                 &human,
                 RequestEnvelope::new(Op::DaemonEscalate {
-                    seat: "zcode1".to_owned(),
+                    seat: "worker1".to_owned(),
                     dispatch_id: Some(disp.dispatch_id.clone()),
                     stop_reason: "unreported_idle".to_owned(),
                     detail: "worker went idle".to_owned(),

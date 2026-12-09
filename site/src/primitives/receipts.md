@@ -23,7 +23,7 @@ Every command prints a receipt. With `--json` it is machine-readable:
   "request_id": null,
   "team_id": "team-6a5a5cac370c",
   "team_name": "shop",
-  "actor": "zcode1",
+  "actor": "worker1",
   "next": "orcherd inbox",
   "failed_stage": null,
   "data": { "...": "the record the command changed or read" }
