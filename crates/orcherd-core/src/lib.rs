@@ -18,6 +18,8 @@ mod tests_supervise;
 mod tests_tasks;
 #[cfg(test)]
 mod tests_team;
+#[cfg(test)]
+mod tests_review_spawn;
 
 pub use apply::{apply, apply_with_replay};
 pub use budget::render_task_brief;
