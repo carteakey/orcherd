@@ -1,6 +1,6 @@
 //! Single-transaction `apply(&mut Store, &Actor, RequestEnvelope) -> Result<Receipt>` engine.
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::json;
 
 use crate::budget::render_task_brief;
@@ -60,11 +60,19 @@ pub fn apply(store: &mut Store, actor: &Actor, envelope: RequestEnvelope) -> Res
 /// Apply a `RequestEnvelope` inside a single SQLite transaction, also returning whether the
 /// receipt was replayed from `mutation_receipts`.
 pub fn apply_with_replay(store: &mut Store, actor: &Actor, envelope: RequestEnvelope) -> Result<(Receipt, bool)> {
-    let tx = store.conn.transaction()?;
+    let read_only = envelope.op.is_read_only();
+    // Mutations take the write lock up front (`BEGIN IMMEDIATE`) so concurrent writers wait on
+    // `busy_timeout`. A deferred transaction that reads first and then writes fails at once with
+    // `database is locked` when another writer got there in between (#28).
+    let behavior = if read_only {
+        TransactionBehavior::Deferred
+    } else {
+        TransactionBehavior::Immediate
+    };
+    let tx = store.conn.transaction_with_behavior(behavior)?;
     let now = now_iso();
     let caller_id = actor.caller_id();
     let op_name = envelope.op.name();
-    let read_only = envelope.op.is_read_only();
 
     // Resolve the target team before looking up `mutation_receipts` so `--request-id`
     // is isolated per team (`Op::Init` is store-wide and uses `""`).
