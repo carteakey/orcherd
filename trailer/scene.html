@@ -83,7 +83,7 @@ const toScene = (f) => (f < W0 ? f : f < W0 + (W1 - W0) * SLOW ? W0 + (f - W0) /
 const TOTAL = toFilm(34.0);
 const CAPTURE = new URLSearchParams(location.search).has("capture");
 const LOGO = "/assets/logo.svg";   // orcherd's own logo (build.mjs serves the repo root)
-const SITE = new URLSearchParams(location.search).get("site") || "carteakey.github.io/orcherd";
+const SITE = new URLSearchParams(location.search).get("site") || "orcherd.xyz";
 
 // ---------- maths ----------
 function bezier(x1, y1, x2, y2) {

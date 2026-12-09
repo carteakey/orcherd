@@ -32,7 +32,7 @@ carry the story, the terminals are proof.
 - No invented features: nothing on screen claims more than the README and SPEC do.
 - Seats are `super`, `worker1`–`worker3` and `reviewer`, created with `orcherd init` (no template: `Seats (0)`) then
   `orcherd spawn --seat <name> --role <role> --agent <agent>` (workers `--agent antigravity --worktree new-child`).
-  The film no longer uses any template's default names; the reviewer seat is `reviewer` (orcherd PR #44 renamed review-crew's `vicesuper`), so its card and pane header show the role once. Captured in a scratch store on 2026-12-09.
+  The film no longer uses any template's default names; the reviewer seat is `reviewer` (orcherd PR #44 renames review-crew's `vicesuper`), so its card and pane header show the role once. Captured in a scratch store on 2026-12-09.
 - Say *reviewer* or *separate reviewer*, not *blind reviewer*: two seats can run the same model. The refusal keeps
   the literal "reviewer blindness invariant" because that is the error text.
 
@@ -87,7 +87,7 @@ carry the story, the terminals are proof.
 | 26.0–26.25 | CRT collapse to black; the score tape-stops | |
 | 26.25–29.75 | **Crash.** *crash.* / *it's all in SQLite.* (`store.sqlite3`); `orcherd status` in a restarted supervisor pane: the roster and board intact, a second task in progress; *the team carries on.* | the status block |
 | 29.75–30.0 | dissolve to cream | |
-| 30.0–34.0 | **End card** on the final chord: logo, wordmark, `brew install carteakey/tap/orcherd`, carteakey.github.io/orcherd, github.com/carteakey/orcherd. Holds 4 s | hold |
+| 30.0–34.0 | **End card** on the final chord: logo, wordmark, `brew install carteakey/tap/orcherd`, orcherd.xyz, github.com/carteakey/orcherd. Holds 4 s | hold |
 
 Cut-downs: the README loop is scene 16.5–22.0, film 17.55–23.6 (the self-review refusal, ends on *pass.*); the square cut is the master on an
 ink square with the wordmark above and the install line below.

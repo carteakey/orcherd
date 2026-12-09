@@ -23,7 +23,7 @@ node build.mjs --extras                     # square cut, README loop, poster, s
 ```
 
 Open `scene.html` through any static server at the repo root (`/trailer/scene.html`) to scrub it live;
-`?t=19.2` jumps to a moment (film time; see direction.md's two clocks), `?site=example.org` swaps the end card's site (default carteakey.github.io/orcherd; orcherd.fyi had no DNS on 2026-12-08).
+`?t=19.2` jumps to a moment (film time; see direction.md's two clocks), `?site=example.org` swaps the end card's site (default orcherd.xyz, the docs domain since 2026-12-09; it may not resolve yet).
 
 ## Outputs (`build/`, not committed)
 
