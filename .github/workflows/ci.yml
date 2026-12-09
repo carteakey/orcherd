@@ -22,12 +22,10 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ${{ matrix.os }}
+    # Linux only: macOS CI jobs sat unscheduled for 15 minutes twice. The release workflow still
+    # builds and ships the macOS binaries.
+    runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
       - name: Toolchain (from rust-toolchain.toml)
