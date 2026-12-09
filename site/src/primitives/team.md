@@ -39,4 +39,4 @@ archive_tasks_after = "24h"                               # daemon archives fini
 argv = ["agy", "--dangerously-skip-permissions"]          # per-agent launch command
 ```
 
-The full set of keys is in [SPEC §3.1](https://github.com/carteakey/orcherd/blob/main/SPEC.md#31-teams-orcherdtoml-and-worktree-bootstrapping-teams).
+Every key is on the [configuration](../configuration.md) page.

@@ -39,3 +39,5 @@
 .cards a:hover { border-color: var(--links); }
 .cards strong { display: block; color: var(--links); margin-bottom: 0.3rem; }
 .cards a, .cards a:hover { text-decoration: none; }
+
+.mermaid { display: flex; justify-content: center; margin: 1.6rem 0; }

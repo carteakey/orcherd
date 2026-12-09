@@ -2,6 +2,7 @@
 
 [Introduction](index.md)
 [Quickstart](quickstart.md)
+[How it works](how-it-works.md)
 
 # Primitives
 
@@ -18,6 +19,13 @@
 - [Freeze and pause](primitives/freeze-and-pause.md)
 - [Worktrees](primitives/worktrees.md)
 - [Receipts and the audit log](primitives/receipts.md)
+
+# Using it
+
+- [Configuration](configuration.md)
+- [Other machines](machines.md)
+- [Herdr app board](herdr-app.md)
+- [Commands](commands.md)
 
 # More
 

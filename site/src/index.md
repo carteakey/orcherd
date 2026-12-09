@@ -40,3 +40,5 @@ orcherd verdict <task> --verdict pass --body-file review.md
 ```
 
 Nobody polls. `orcherd daemon` watches herdr-core and rings each agent when its turn is over.
+See [how it works](how-it-works.md) for the whole picture, or jump into the
+[quickstart](quickstart.md).
