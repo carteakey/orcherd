@@ -41,10 +41,10 @@ Open `scene.html` through any static server at the repo root (`/trailer/scene.ht
   (`tools/measure.py`), so the mix trims 2 s. It then slows its 6.0–26.0 s by 10% (ffmpeg `atempo`, pitch kept) to
   match the picture's slowed feature section, which makes the film 36 s; `mix.py` prints how far the stretched beats sit
   from the film's grid (−6 ms on the current take).
-  **Not in git, pending a licence check.** The score is an ElevenLabs take; until Kartikey confirms the plan's terms
-  allow public and commercial use and redistribution, the FLAC stays on disk only (`music/*.flac` is gitignored).
-  To rebuild elsewhere, copy it in, or regenerate with `tools/music.py --seed 22 --env …` (a new take, so re-measure
-  and re-check the cut). Record the answer here.
+  **Licence:** Kartikey confirmed on 2026-12-09 that the ElevenLabs plan allows public and commercial use of the
+  score, so the rendered trailer and its cut-downs can be posted. Whether the FLAC itself goes back into git is the
+  supervisor's call; until then it stays on disk only (`music/*.flac` is gitignored). To rebuild elsewhere, copy it in,
+  or regenerate with `tools/music.py --seed 22 --env …` (a new take, so re-measure and re-check the cut).
 - **Fonts** in `fonts/`: Fredoka, Silkscreen, JetBrains Mono, all SIL Open Font License 1.1, from Google Fonts (copied
   from sortling's trailer); each one's licence is beside it (`OFL-*.txt`, from google/fonts).
 - **Strings:** captured from a scratch store (`ORCHERD_DB_PATH=/tmp/x.db orcherd init …`, `spawn --no-launch`, `task create`,
