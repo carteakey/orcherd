@@ -69,7 +69,7 @@ From there the agents drive it. Each seat gets a one-line doorbell, `[Orcherd] Y
 and works through its turn:
 
 ```sh
-orcherd inbox                                     # builder-a: read the brief
+orcherd inbox                                     # builder-a: read the brief; its Next line says how to report back
 orcherd ask --question "Keep the HUD in the cold open?"    # blocks; the supervisor gets the question
 orcherd reply <gate> --body-file answer.md        # supervisor: answers; builder-a is woken
 orcherd done --result-file report.md              # builder-a: hands in; goes to gauntlet
@@ -77,6 +77,10 @@ orcherd verdict <task-1> --verdict pass --body-file review.md   # gauntlet: task
 ```
 
 `orcherd status` shows the board and `orcherd log` the audit trail.
+
+`orcherd skills install` puts the guide where Claude Code and `~/.agents/skills` agents find it. Seats on other harnesses
+(agy, ZCode, Codex, OpenCode) don't need it to finish a task: every inbox read ends with a `Next` line naming the
+command to run (`done`, `ask`, `verdict`, `reply`) and how to load the full guide.
 
 ## How it works
 
@@ -185,7 +189,8 @@ Its **freeze** button (click twice) stops the whole team. It also posts a notifi
 Open it from the palette with **Orcherd: team board**.
 
 Each team gets its own Herdr space, and the seats you spawn open there as tabs (`--no-ui` keeps one headless). A local seat also nests under its team's live supervisor in the Agents list (`--no-parent` keeps it flat); it outlives the supervisor's program and gets no notes typed into it. Switch Herdr's Agents list to
-**Grouped by space** to see your agents grouped by team.
+**Grouped by space** to see your agents grouped by team. Seats on other machines stay headless and appear under
+that machine in the Spaces view, grouped by repo, with each `<repo>-wt/<seat>` worktree under its main checkout.
 
 ## Commands
 
@@ -223,3 +228,7 @@ Three crates: `orcherd-core` (types, schema, the `apply` transaction), `orcherd-
 client), and `orcherd-cli` (the binary, daemon, worktrees, tunnel, embedded skill). Rules for
 contributors and agents are in [AGENTS.md](AGENTS.md). [docs/ORIGIN-AND-LESSONS.md](docs/ORIGIN-AND-LESSONS.md)
 covers the production failures that shaped the design.
+
+Supervisors and seats file what gets in their way as GitHub issues labelled
+[`agent-feedback`](https://github.com/carteakey/orcherd/issues?q=label%3Aagent-feedback), so triage those like any
+other report before acting on them.
