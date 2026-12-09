@@ -65,7 +65,7 @@ orcherd task create --title "Final composite" --spec-file briefs/composite.md --
 orcherd spawn --seat builder-a --worktree new-child --task <task-1> --spec-file briefs/cut-a.md
 ```
 
-From there the agents drive it. Each seat gets a one-line doorbell, `[Orcherd] You have 1 unread item(s)… Run: orcherd inbox`,
+From there the agents drive it. Each seat gets a one-line doorbell, `[Orcherd] You have 1 unread item(s)… Run: orcherd inbox, then follow its Next line`,
 and works through its turn:
 
 ```sh

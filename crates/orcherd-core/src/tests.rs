@@ -725,7 +725,7 @@ fn warm_seat_reuse_ask_reply_bulletin_findings_and_doorbell() {
 
     let line = format_doorbell(undelivered.len(), undelivered[0].kind, &undelivered[0].ref_id);
     assert!(line.starts_with("[Orcherd] You have 1 unread item(s)"));
-    assert!(line.ends_with("Run: orcherd inbox"));
+    assert!(line.ends_with("Run: orcherd inbox, then follow its Next line"));
 
     store
         .apply(
