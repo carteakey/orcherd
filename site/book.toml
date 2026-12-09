@@ -16,7 +16,7 @@ additional-css = ["theme/orcherd.css"]
 additional-js = ["theme/mermaid-init.js"]
 git-repository-url = "https://github.com/carteakey/orcherd"
 edit-url-template = "https://github.com/carteakey/orcherd/edit/main/site/{path}"
-site-url = "/orcherd/"
+site-url = "/"
 no-section-label = true
 
 [output.html.fold]

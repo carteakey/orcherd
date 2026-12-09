@@ -75,7 +75,7 @@ jobs:
         run: |
           version="${TAG#v}"
           awk -v v="## v$version " 'index($0, v) == 1 {on=1; next} /^## v/ {on=0} on' CHANGELOG.md > notes.md
-          printf '\nDocs: https://carteakey.github.io/orcherd/\n' >> notes.md
+          printf '\nDocs: https://orcherd.xyz/\n' >> notes.md
       - name: Create or update the release
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
@@ -91,7 +91,7 @@ jobs:
           cat > orcherd.rb <<EOF
           class Orcherd < Formula
             desc "Run a team of coding agents across git worktrees and machines, on herdr-core"
-            homepage "https://carteakey.github.io/orcherd/"
+            homepage "https://orcherd.xyz/"
             version "${TAG#v}"
             license "Apache-2.0"
 
