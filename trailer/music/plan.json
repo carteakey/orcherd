@@ -1,0 +1,14 @@
+{
+  "_": "The score's shape, locked to the shot list in direction.md. 120 BPM: a beat is 0.5 s, a bar 2 s. ElevenLabs music_v2_5 enforces chunk durations.",
+  "model_id": "music_v2_5",
+  "global": ["upbeat indie electronic", "playful", "punchy live-sounding drums", "plucky synth bass", "bright detuned synth lead", "handclaps", "120 BPM", "A minor to C major", "energetic", "quirky and fun", "polished modern mix", "tech product launch trailer", "instrumental"],
+  "negative": ["vocals", "singing", "choir", "orchestral strings", "epic cinematic", "dubstep wobble", "chiptune", "slow tempo", "sad", "corporate"],
+  "chunks": [
+    {"at": 0,  "dur": 6000, "text": "[Intro] {instrumental: nervous ticking hi-hats and a busy staccato synth arpeggio, a little frantic and cluttered, a snare roll and riser in the last second}"},
+    {"at": 6,  "dur": 8000, "text": "[Drop] {instrumental: the full band hits hard on the first beat, bouncy plucky bass, catchy bright lead hook, four-on-the-floor kick with claps on 2 and 4}"},
+    {"at": 14, "dur": 8000, "text": "[Groove] {instrumental: same groove a little lighter and sparser, playful plucks, room for sound effects, steady drums}"},
+    {"at": 22, "dur": 6000, "text": "[Lift] {instrumental: rising chords and a snare build into a big hit at the end, the lead hook returns brighter}"},
+    {"at": 28, "dur": 4000, "text": "[Break] {instrumental: everything cuts out suddenly to near silence on the first beat, a single soft synth pad, then drums rebuild quickly in the last second}"},
+    {"at": 32, "dur": 5000, "text": "[Ending] {instrumental: a triumphant final hit on the first beat, a big bright C major chord that rings out with a sparkly arpeggio tail, then silence}"}
+  ]
+}
