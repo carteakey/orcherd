@@ -364,6 +364,7 @@ fn daemon_startup_grace_and_supervisor_self_escalation_guard() {
             .apply(
                 &human,
                 RequestEnvelope::new(Op::SeatRebind {
+                    agent: None,
                     seat: seat.to_owned(),
                     address: Address::Core { machine: None, terminal: term.to_owned() },
                 })

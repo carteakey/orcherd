@@ -68,6 +68,9 @@ pub enum Op {
     SeatRebind {
         seat: String,
         address: Address,
+        /// The agent now running in the new terminal, when it differs from the seat's (#30).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<String>,
     },
     SeatRemove {
         seat: String,

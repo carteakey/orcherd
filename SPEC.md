@@ -507,7 +507,9 @@ Seats & Dispatches:
   orcherd seat stop <seat|dispatch_id> [--json]
   orcherd seat abandon <dispatch_id> [--json]
   orcherd seat release <dispatch_id> [--json]
-  orcherd seat rebind <seat> [--terminal <hc_terminal>] [--json]
+  orcherd seat rebind <seat> [--terminal <hc_terminal>] [--on <hc_machine>] [--agent <id>] [--json]
+                # without --agent, records the agent found running in the terminal when it
+                # differs from the seat's, since the daemon only rings a seat whose agent is in front
   orcherd seat remove <seat> [--json]          # creates pending human approval gate
   orcherd seat handoff --to <seat> [--json]    # creates pending human approval gate
   orcherd seat brief <seat> --brief-file <path> [--json]

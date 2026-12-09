@@ -316,6 +316,7 @@ mod tests {
             .apply(
                 &human,
                 RequestEnvelope::new(Op::SeatRebind {
+                    agent: None,
                     seat: "super".to_owned(),
                     address: Address::Core {
                         machine: None,

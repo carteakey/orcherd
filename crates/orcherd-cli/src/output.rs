@@ -413,7 +413,7 @@ Inspect:
 
 Bind & Configure:
   orcherd seat register <name> [--terminal <hc_terminal>] [--on <machine>] [--role <peer|worker|reviewer|planner>] [--agent <id>] [--json]
-  orcherd seat rebind <seat> [--terminal <hc_terminal>] [--on <machine>] [--json]   (update terminal address of an existing seat)
+  orcherd seat rebind <seat> [--terminal <hc_terminal>] [--on <machine>] [--agent <id>] [--json]   (update terminal address of an existing seat; records the agent found running there)
   orcherd seat brief <seat> --brief-file <path> [--json]   (standing role brief; re-sent on every fresh launch)
 
 Pause & Stop:
