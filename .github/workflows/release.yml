@@ -125,8 +125,9 @@ jobs:
               <<~TEXT
                 orcherd starts agents in herdr-core terminals, so it needs \`hc\` on your PATH:
                   https://herdr.dev/
-                Then teach your agents the commands:
+                Then give your agents the orcherd skill (once; Homebrew can't write to ~/.claude):
                   orcherd skills install
+                and ask your agent to "use orcherd to run a team on this repo".
               TEXT
             end
 
