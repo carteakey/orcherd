@@ -49,5 +49,6 @@ From there the agents drive it. Watch with `orcherd status`, read the audit trai
 
 ## Where next
 
-- [How the primitives fit together](primitives/overview.md)
-- The full CLI contract lives in [SPEC.md](https://github.com/carteakey/orcherd/blob/main/SPEC.md#8-complete-cli-contract-orcherd).
+- [How it works](how-it-works.md) and [how the primitives fit together](primitives/overview.md)
+- [Configuration](configuration.md) for `.orcherd.toml`, and [other machines](machines.md)
+- [Commands](commands.md), and the full CLI contract in [SPEC.md](https://github.com/carteakey/orcherd/blob/main/SPEC.md#8-complete-cli-contract-orcherd)
