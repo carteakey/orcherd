@@ -20,18 +20,26 @@
 
 Give a few coding agents a shared task board and let them get on with it. A supervisor plans the
 work, workers each build in their own git worktree, and a reviewer who never wrote the code checks
-it before it lands. They can be Claude Code, Codex, Antigravity, ZCode or OpenCode, mixed in one
-team, on this machine or others.
+it before it lands. They can be Claude Code, Codex or OpenCode (Antigravity and ZCode are
+experimental), mixed in one team, on this machine or others.
 
 orcherd is one small Rust binary with a SQLite store. Agents call it from their own terminals, so
 the team's state survives crashes, restarts and closed windows, and nobody has to babysit it.
 
-## Install
+## Get started
+
+orcherd is driven by your agents, not by you. Install it, give your agents the orcherd skill, and
+ask one of them to run a team.
 
 ```sh
 brew install carteakey/tap/orcherd   # macOS or Linux
-orcherd skills install               # teach your agents the commands
+orcherd skills install               # one time: adds the orcherd skill for your agents
 ```
+
+`skills install` puts the skill in `~/.claude/skills/orcherd/` (Claude Code) and
+`~/.agents/skills/orcherd/` (Codex and other agents that read that folder). Homebrew
+can't write there itself, so this one step is yours. The skill is a small pointer: the full guide
+comes from `orcherd skills get`, so it always matches the binary you have installed.
 
 You also need [herdr-core](https://github.com/herdrdev/herdr-core) (`hc`, Apache-2.0, Linux and macOS):
 orcherd starts each agent in an `hc` terminal. Install just the core:
@@ -47,20 +55,18 @@ Or install the [Herdr app](https://herdr.dev/), which also installs herdr-core i
 curl -fsSL https://releases.herdr.dev/app/install.sh | sh
 ```
 
-Check it with `hc ls`. There are also [prebuilt binaries](https://github.com/carteakey/orcherd/releases/latest), or build it
+Check it with `hc ls`.
+
+Without Homebrew, orcherd has [prebuilt binaries](https://github.com/carteakey/orcherd/releases/latest), or build it
 with `cargo install --path crates/orcherd-cli`.
 
-## A first team
+Then, in your repo, open your agent and ask:
 
-```sh
-orcherd init --name shop --template review-crew --goal "Ship the checkout rewrite"
-orcherd task create --title "Cart API" --spec-file briefs/cart.md --reviewer reviewer
-orcherd spawn --seat worker1 --worktree new-child --task <task-id>
-orcherd daemon start
-```
+> Use orcherd to run a team on this repo: split the checkout rewrite into tasks, have two workers
+> build them in their own worktrees, and get a reviewer to check each one before it lands.
 
-From there the agents drive it. Each one is nudged with a single line when there's something to
-read, and works through a short loop:
+The agent loads the skill, becomes the supervisor, and sets up the team. Agents it starts are
+nudged with a single line when there's something to read, and work through a short loop:
 
 ```sh
 orcherd inbox                                  # read the brief
@@ -69,7 +75,13 @@ orcherd done --result-file report.md           # hand in; the reviewer is woken
 orcherd verdict <task> --verdict pass --body-file review.md
 ```
 
-Watch it with `orcherd status`, or open the team board in the Herdr app.
+Watch it with `orcherd status`, or open the team board in the Herdr app. If you'd rather drive it
+by hand, the [quickstart](https://orcherd.xyz/quickstart.html) shows the same team set up with
+`orcherd init`, `task create` and `spawn`.
+
+**Agent support.** Claude Code, Codex and OpenCode are the well-tested choices. Antigravity and
+ZCode work but are experimental: Antigravity can stall on permission and sign-in prompts, and
+ZCode's busy/idle status is unreliable, which delays doorbells.
 
 ## How it works
 

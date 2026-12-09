@@ -450,6 +450,7 @@ fn stopped_seat_with_none_address_never_raises_doorbell_escalation() {
         .apply(
             &human(),
             RequestEnvelope::new(Op::SeatRebind {
+                agent: None,
                 seat: "worker1".to_string(),
                 address: Address::Core {
                     machine: None,

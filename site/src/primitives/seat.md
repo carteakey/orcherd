@@ -47,5 +47,9 @@ orcherd seat register <name> --on gpu-box --terminal t3 # a remote peer that rec
 orcherd seat remove <seat>                 # needs human approval (a gate)
 ```
 
+If the terminal you rebind to runs a different agent than the seat records (say Antigravity in a
+seat created as Claude), `rebind` switches the seat's agent to match and says so; the daemon only
+rings a seat whose own agent is in front. Pass `--agent <id>` to set it yourself.
+
 With `max_warm_turns` set, `orcherd status` flags seats that have run past the limit, and
 `spawn --task` recycles an idle one fresh instead of reusing a drifted session.

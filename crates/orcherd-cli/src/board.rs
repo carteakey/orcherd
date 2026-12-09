@@ -83,6 +83,7 @@ pub fn handle_seat(args: &[String], global: &GlobalFlags) -> Result<i32, String>
                 .clone();
             let mut terminal = None;
             let mut machine = None;
+            let mut agent = None;
             let mut i = 1;
             while i < rest.len() {
                 match rest[i].as_str() {
@@ -94,12 +95,20 @@ pub fn handle_seat(args: &[String], global: &GlobalFlags) -> Result<i32, String>
                         i += 1;
                         machine = Some(req_val(rest, i, "--machine")?.to_owned());
                     }
+                    "--agent" => {
+                        i += 1;
+                        agent = Some(req_val(rest, i, "--agent")?.to_owned());
+                    }
                     other => return Err(format!("unknown `seat rebind` option `{other}`")),
                 }
                 i += 1;
             }
             let address = parse_terminal_address(terminal, machine, "seat rebind")?;
-            execute_op(Op::SeatRebind { seat, address }, global)
+            let agent = match agent {
+                Some(agent) => Some(agent),
+                None => detect_rebind_agent(&seat, &address, global),
+            };
+            execute_op(Op::SeatRebind { seat, address, agent }, global)
         }
         "remove" => {
             let seat = rest
@@ -889,4 +898,31 @@ pub(crate) fn target_and_text(args: &[String], usage: &str, flag: &str) -> Resul
     let target = target.ok_or_else(|| format!("`{usage}` needs its target"))?;
     let text = read_required_file_or_inline(file.as_deref(), inline, &file_flag)?;
     Ok((target, text))
+}
+
+/// The agent running in `address`'s terminal when it isn't the seat's recorded agent.
+///
+/// The daemon only rings a seat whose own agent is in front, so a seat rebound to a terminal
+/// running a different agent would never be rung (#30). Best effort: `None` when herdr-core is
+/// unreachable, the terminal isn't listed, or no agent is identified.
+fn detect_rebind_agent(seat: &str, address: &Address, global: &GlobalFlags) -> Option<String> {
+    let Address::Core { machine, terminal } = address else {
+        return None;
+    };
+    let ReceiptData::Seat(current) = run_op_raw(Op::SeatShow { seat: seat.to_owned() }, global).ok()?.data else {
+        return None;
+    };
+    let core = Core::connect(&Endpoint::resolve_env().ok()?).ok()?;
+    let listed = core.list(false).ok()?;
+    let qualified = machine.as_ref().map(|m| format!("{m}/{terminal}"));
+    let record = listed
+        .terminals
+        .iter()
+        .find(|r| r.address == *terminal || qualified.as_deref() == Some(r.address.as_str()))?;
+    let detected = crate::daemon_events::rebind_agent_for(record, &current)?;
+    eprintln!(
+        "orcherd: terminal `{terminal}` runs `{detected}`, not `{}`; seat `{}` now records agent `{detected}` so the daemon can ring it",
+        current.agent, current.name
+    );
+    Some(detected)
 }

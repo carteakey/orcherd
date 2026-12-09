@@ -82,7 +82,12 @@ impl LandHarness {
         cmd.current_dir(&self.repo)
             .args(args)
             .env("ORCHERD_STATE_DIR", &self.state_dir)
-            .env("ORCHERD_NO_AUTO_DAEMON", "1");
+            .env("ORCHERD_NO_AUTO_DAEMON", "1")
+            // `land` rebases, which needs a committer; CI runners have no git identity.
+            .env("GIT_AUTHOR_NAME", "Test")
+            .env("GIT_AUTHOR_EMAIL", "test@example.com")
+            .env("GIT_COMMITTER_NAME", "Test")
+            .env("GIT_COMMITTER_EMAIL", "test@example.com");
         for var in [
             "ORCHERD_TEAM",
             "ORCHERD_SEAT",
