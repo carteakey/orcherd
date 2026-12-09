@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.2.1 (2026-12-08)
+
+Packaging, plus one fix so Homebrew upgrades work.
+
+- Prebuilt binaries for macOS (Apple silicon and Intel) and Linux (x86_64 and arm64) on every
+  release, with SHA-256 checksums.
+- Homebrew: `brew install carteakey/tap/orcherd`.
+- The repository now ships the Apache-2.0 `LICENSE` text that `Cargo.toml` already declared.
+- Docs site: the landing page is titled Introduction.
+- Under Homebrew, the daemon and new seats use the stable `<prefix>/opt/orcherd/bin/orcherd` path
+  instead of the versioned Cellar path, so the daemon still picks up an upgrade and seats don't call
+  a binary that `brew cleanup` deleted.
+
 ## v0.2.0 (2026-12-08)
 
 The first release after real night-shift runs. Most of it makes unattended teams keep moving

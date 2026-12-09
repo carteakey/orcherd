@@ -378,7 +378,7 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
             }
             match core_res {
                 Ok(core) => {
-                    let exe = env::current_exe()
+                    let exe = crate::self_update::stable_exe()
                         .ok()
                         .map(|p| p.display().to_string())
                         .unwrap_or_else(|| "orcherd".to_owned());

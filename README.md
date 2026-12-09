@@ -46,9 +46,12 @@ the work runs for hours or days, mixes agents, or needs review you can trust.
 ## Quickstart
 
 ```sh
-cargo install --path crates/orcherd-cli --root ~/.local   # installs ~/.local/bin/orcherd
+brew install carteakey/tap/orcherd                         # macOS or Linux
 orcherd skills install                                     # teaches your agents the commands
 ```
+
+Or download a binary for macOS or Linux from [Releases](https://github.com/carteakey/orcherd/releases/latest),
+or build from a clone with `cargo install --path crates/orcherd-cli --root ~/.local`.
 
 You need [herdr-core](https://herdr.dev/) (`hc`) on your `PATH`: orcherd starts every agent in an `hc` terminal.
 Reinstalling while teams run is safe: the daemon switches to the new binary by itself, and the store migrates on first

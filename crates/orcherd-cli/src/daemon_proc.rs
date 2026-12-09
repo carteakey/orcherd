@@ -10,7 +10,7 @@ use orcherd_hc::new_command;
 use serde::Serialize;
 use std::{
     collections::BTreeMap,
-    env, fs,
+    fs,
     path::{Path, PathBuf},
     process::Stdio,
 };
@@ -48,7 +48,7 @@ pub fn start_detached(state_dir: &Path) -> Result<DaemonStatus> {
     }
     fs::create_dir_all(state_dir)
         .map_err(|e| Error::message(format!("failed to create `{}`: {e}", state_dir.display())))?;
-    let exe = env::current_exe()
+    let exe = crate::self_update::stable_exe()
         .map_err(|e| Error::message(format!("failed to resolve current exe: {e}")))?;
     let mut cmd = new_command(&exe);
     cmd.args(["daemon", "run"])

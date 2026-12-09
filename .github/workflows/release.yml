@@ -1,0 +1,151 @@
+name: release
+
+# On a version tag: build orcherd for macOS and Linux, publish the archives and their checksums to
+# the GitHub release, and generate the Homebrew formula. With a HOMEBREW_TAP_TOKEN secret (a token
+# that can push to carteakey/homebrew-tap), the formula is also pushed to the tap.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build and publish, such as v0.2.1"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, os: macos-latest }
+          - { target: x86_64-apple-darwin, os: macos-latest }
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: Toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - run: rustup target add ${{ matrix.target }}
+      - name: Build
+        run: cargo build --release --locked -p orcherd-cli --target ${{ matrix.target }}
+      - name: Package
+        shell: bash
+        run: |
+          name="orcherd-${TAG}-${{ matrix.target }}"
+          mkdir -p "dist/$name"
+          cp "target/${{ matrix.target }}/release/orcherd" "dist/$name/"
+          cp README.md LICENSE CHANGELOG.md "dist/$name/"
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+          (cd dist && shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256")
+      - name: Smoke test
+        if: matrix.target != 'x86_64-apple-darwin'
+        run: "dist/orcherd-${TAG}-${{ matrix.target }}/orcherd --version"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Release notes from CHANGELOG.md
+        run: |
+          version="${TAG#v}"
+          awk -v v="## v$version " 'index($0, v) == 1 {on=1; next} /^## v/ {on=0} on' CHANGELOG.md > notes.md
+          printf '\nDocs: https://carteakey.github.io/orcherd/\n' >> notes.md
+      - name: Create or update the release
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.tar.gz dist/*.sha256 --clobber
+          else
+            gh release create "$TAG" --verify-tag --title "orcherd $TAG" --notes-file notes.md \
+              dist/*.tar.gz dist/*.sha256
+          fi
+      - name: Homebrew formula
+        run: |
+          sha() { cut -d' ' -f1 "dist/orcherd-${TAG}-$1.tar.gz.sha256"; }
+          url="https://github.com/carteakey/orcherd/releases/download/${TAG}/orcherd-${TAG}"
+          cat > orcherd.rb <<EOF
+          class Orcherd < Formula
+            desc "Run a team of coding agents across git worktrees and machines, on herdr-core"
+            homepage "https://carteakey.github.io/orcherd/"
+            version "${TAG#v}"
+            license "Apache-2.0"
+
+            on_macos do
+              on_arm do
+                url "${url}-aarch64-apple-darwin.tar.gz"
+                sha256 "$(sha aarch64-apple-darwin)"
+              end
+              on_intel do
+                url "${url}-x86_64-apple-darwin.tar.gz"
+                sha256 "$(sha x86_64-apple-darwin)"
+              end
+            end
+
+            on_linux do
+              on_arm do
+                url "${url}-aarch64-unknown-linux-gnu.tar.gz"
+                sha256 "$(sha aarch64-unknown-linux-gnu)"
+              end
+              on_intel do
+                url "${url}-x86_64-unknown-linux-gnu.tar.gz"
+                sha256 "$(sha x86_64-unknown-linux-gnu)"
+              end
+            end
+
+            def install
+              bin.install "orcherd"
+            end
+
+            def caveats
+              <<~TEXT
+                orcherd starts agents in herdr-core terminals, so it needs \`hc\` on your PATH:
+                  https://herdr.dev/
+                Then teach your agents the commands:
+                  orcherd skills install
+              TEXT
+            end
+
+            test do
+              assert_match version.to_s, shell_output("#{bin}/orcherd --version")
+            end
+          end
+          EOF
+          gh release upload "$TAG" orcherd.rb --clobber
+      - name: Push the formula to the tap
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        if: env.TAP_TOKEN != ''
+        run: |
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/carteakey/homebrew-tap.git" tap
+          mkdir -p tap/Formula
+          cp orcherd.rb tap/Formula/orcherd.rb
+          cd tap
+          git config user.name "orcherd release"
+          git config user.email "orcherd-release@users.noreply.github.com"
+          git add Formula/orcherd.rb
+          git commit -m "orcherd ${TAG#v}" && git push
