@@ -15,8 +15,9 @@ Reviewers rule with `orcherd verdict`. The supervisor plans tasks, answers quest
 reviewed work with `orcherd land`. Every call is one transaction, so the team's state survives
 crashes, restarts, and closed windows.
 
-It works with any agent CLI that runs in a terminal (Claude Code, Codex, Antigravity, ZCode,
-OpenCode), and you can mix them in one team.
+It works with agent CLIs that run in a terminal (Claude Code, Codex and OpenCode; Antigravity and
+ZCode are experimental), and you can mix them in one team. You don't drive it yourself: install
+the orcherd skill and ask your agent to run a team ([quickstart](quickstart.md)).
 
 ## What makes it different
 
