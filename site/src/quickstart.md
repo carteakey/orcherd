@@ -19,15 +19,30 @@ git clone https://github.com/carteakey/orcherd && cd orcherd
 cargo install --path crates/orcherd-cli --root ~/.local
 ```
 
-`skills install` puts the guide where Claude Code and `~/.agents/skills` agents find it. Seats on
-other harnesses don't need it to finish a task: every inbox read ends with a `Next` line naming the
-command to run.
+`skills install` puts the skill where Claude Code and `~/.agents/skills` agents find it. Homebrew
+can't write to those folders itself, so run it once after installing. Seats on other harnesses don't
+need it to finish a task: every inbox read ends with a `Next` line naming the command to run.
+
+## Let an agent run it
+
+orcherd is meant to be driven by agents. With the skill installed, open your agent in your repo and
+ask for a team:
+
+> Use orcherd to run a team on this repo: split the checkout rewrite into tasks, have two workers
+> build them in their own worktrees, and get a reviewer to check each one before it lands.
+
+The agent loads the skill, becomes the supervisor, and runs the commands below for you. The rest
+of this page shows the same setup by hand.
+
+Claude Code, Codex and OpenCode are the well-tested agents. Antigravity and ZCode are experimental:
+Antigravity can stall on permission and sign-in prompts, and ZCode's busy/idle status is unreliable,
+which delays doorbells.
 
 Reinstalling while teams run is safe: the daemon switches to the new binary by itself and the store
 migrates on first open. A binary older than the store refuses it rather than touching it, so update
 every machine together.
 
-## Run a team
+## Run a team by hand
 
 ```sh
 # In your repo: a supervisor, a reviewer, a planner and three workers
