@@ -154,7 +154,7 @@ impl Store {
 /// Format the payload-free 1-line doorbell message (`SPEC.md` §5.1).
 pub fn format_doorbell(unread_count: usize, latest_kind: InboxKind, latest_ref_id: &str) -> String {
     format!(
-        "[Orcherd] You have {unread_count} unread item(s) (latest: {latest_kind} {latest_ref_id}). Run: orcherd inbox"
+        "[Orcherd] You have {unread_count} unread item(s) (latest: {latest_kind} {latest_ref_id}). Run: orcherd inbox, then follow its Next line"
     )
 }
 

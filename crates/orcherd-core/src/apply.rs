@@ -20,6 +20,7 @@ use crate::types::{
 
 mod archive;
 mod daemon;
+mod inbox_next;
 mod receipts;
 mod supervise;
 mod tasks;

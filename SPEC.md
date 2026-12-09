@@ -397,8 +397,9 @@ The daemon connects to `herdr-core` (`orcherd_hc::Core`) and subscribes to `even
      - `done`, `error`, or no reported status -> `terminal.send { only_if: None, force: false }`. The core still refuses a terminal blocked on a dialog.
    - Send the fixed payload-free doorbell line:
      ```text
-     [Orcherd] You have N unread item(s) (latest: <kind> <ref_id>). Run: orcherd inbox
+     [Orcherd] You have N unread item(s) (latest: <kind> <ref_id>). Run: orcherd inbox, then follow its Next line
      ```
+   - The inbox read carries the instructions instead of the doorbell: its receipt `next` names the reporting command for each kind of unread item (`done`/`ask` for a dispatch, `verdict` for a review request, `reply <gate_id>` for a question, `status` for supervisor items) and ends with `orcherd skills get orcherd`. A seat whose harness never loaded the Orcherd skill can still finish the protocol from that line alone.
    - Record only what happened, so refusals never flood the audit log:
      - `started: Some(true)` -> stamp `inbox.delivered_at`, set `doorbell.outcome = 'confirmed'`, `attempts = 0`.
      - `started: None` (harness does not report OSC 7501) -> stamp `inbox.delivered_at`, set `doorbell.outcome = 'unconfirmed'`.

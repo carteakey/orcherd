@@ -151,11 +151,10 @@ pub(super) fn exec_inbox_read(
             }
         }
     }
-    Ok(OpOutcome::simple(
-        team_id,
-        Some(target_seat),
-        ReceiptData::Inbox(items),
-    ))
+    let mut outcome = OpOutcome::simple(team_id, Some(target_seat), ReceiptData::Inbox(Vec::new()));
+    outcome.next = super::inbox_next::inbox_next(&items);
+    outcome.data = ReceiptData::Inbox(items);
+    Ok(outcome)
 }
 
 pub(super) fn exec_ask(

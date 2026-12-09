@@ -67,6 +67,10 @@ Run `ORCHERD inbox` to read and mark-read your pending items:
 - **Supervisor task spec (`--spec-file`)**: State the scope, files the worker owns, constraints, exact verification commands to run, and push policy ("branch only; wait for `AUTHORIZED: push`"). If placed on another machine (`--on <machine>`), end with `Placement: <machine>, <reason>.`
 - **Worker completion report (`--result-file`)**: State the branch and commit SHA, `git diff --stat`, exact verification commands run with pass/fail counts, what was not run, and any remaining risks.
 
+## Feedback on Orcherd itself
+
+When Orcherd gets in your way (a command fails or misreports, a doorbell never comes, a receipt is too big, a prompt or dialog stalls a seat, a doc step is wrong), file it instead of only working around it: `gh issue create -R carteakey/orcherd --label agent-feedback --title "<what broke>" --body-file <report.md>`. One issue per problem. Say what you ran, what you expected, what happened (with the receipt's `failed_stage` and `next`), the workaround you used, and the Orcherd, harness and herdr-core versions. Search first (`gh issue list -R carteakey/orcherd --search "<words>"`) and comment on an existing issue rather than filing a duplicate. The repository is public: leave out private repo names, file paths, task content, secrets and personal data. Filing is a side note: keep working on your task, and mention the issue number in your `done` report or to the human.
+
 ## References
 
 Load a reference only when your branch requires it:
