@@ -37,11 +37,12 @@ Open `scene.html` through any static server at the repo root (`/trailer/scene.ht
 ## Generated material
 
 - **Score:** `music/eleven-s22.flac`, from `tools/music.py` (ElevenLabs Music, `music_v2_5`), plan `music/plan.json`,
-  seed 22; the key comes from `--env ~/repos/k-squared/.env` and is never printed. Kept in the repository because
-  re-running gives a different take. It put its drop at 8.0 s (`tools/measure.py`), so the mix trims 2 s.
-  **Licence: unconfirmed.** Before the video is posted or this FLAC ships in a public repository, Kartikey confirms
-  that the ElevenLabs plan behind the k-squared key allows public and commercial use and redistribution of the track;
-  if it does not, move the FLAC to a release asset (or drop it) and record the answer here.
+  seed 22; the key comes from `--env ~/repos/k-squared/.env` and is never printed. It put its drop at 8.0 s
+  (`tools/measure.py`), so the mix trims 2 s.
+  **Not in git, pending a licence check.** The score is an ElevenLabs take; until Kartikey confirms the plan's terms
+  allow public and commercial use and redistribution, the FLAC stays on disk only (`music/*.flac` is gitignored).
+  To rebuild elsewhere, copy it in, or regenerate with `tools/music.py --seed 22 --env …` (a new take, so re-measure
+  and re-check the cut). Record the answer here.
 - **Fonts** in `fonts/`: Fredoka, Silkscreen, JetBrains Mono, all SIL Open Font License 1.1, from Google Fonts (copied
   from sortling's trailer); each one's licence is beside it (`OFL-*.txt`, from google/fonts).
 - **Strings:** captured from a scratch store (`ORCHERD_DB_PATH=/tmp/x.db orcherd init …`, `task create`, `done --as`,
