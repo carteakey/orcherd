@@ -15,10 +15,10 @@ Substitute your resolved `ORCHERD` executable path:
 
 ```sh
 d=$(mktemp -d)
-ORCHERD spawn --seat zcode1 --agent zcode --worktree new-child --spec-file briefs/t1.md --json >"$d/zcode1.out" 2>"$d/zcode1.err" & p1=$!
-ORCHERD spawn --seat zcode2 --agent zcode --worktree new-child --spec-file briefs/t2.md --json >"$d/zcode2.out" 2>"$d/zcode2.err" & p2=$!
-s=0; wait "$p1" || s=$?; echo "zcode1 exit $s"
-s=0; wait "$p2" || s=$?; echo "zcode2 exit $s"
+ORCHERD spawn --seat worker1 --agent zcode --worktree new-child --spec-file briefs/t1.md --json >"$d/worker1.out" 2>"$d/worker1.err" & p1=$!
+ORCHERD spawn --seat worker2 --agent zcode --worktree new-child --spec-file briefs/t2.md --json >"$d/worker2.out" 2>"$d/worker2.err" & p2=$!
+s=0; wait "$p1" || s=$?; echo "worker1 exit $s"
+s=0; wait "$p2" || s=$?; echo "worker2 exit $s"
 for f in "$d"/*; do echo "== $f"; cat "$f"; done
 ```
 
@@ -26,7 +26,7 @@ for f in "$d"/*; do echo "== $f"; cat "$f"; done
 
 ```powershell
 $d = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid()))
-$starts = foreach ($n in 'zcode1', 'zcode2') {
+$starts = foreach ($n in 'worker1', 'worker2') {
   $p = Start-Process -FilePath 'ORCHERD' -NoNewWindow -PassThru -WorkingDirectory (Get-Location) `
     -ArgumentList "spawn --seat $n --agent zcode --worktree new-child --spec-file briefs\$n.md --json" `
     -RedirectStandardOutput "$d\$n.out" -RedirectStandardError "$d\$n.err"

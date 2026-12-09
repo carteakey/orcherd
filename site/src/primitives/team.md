@@ -14,7 +14,7 @@ orcherd status            # roster, tasks, dispatches and pending gates
 
 | Template | Seats | For |
 | --- | --- | --- |
-| `review-crew` | `super` supervisor, `vicesuper` reviewer, `planner`, `zcode1..3` workers | Software work with a DAG and full-diff review |
+| `review-crew` | `super` supervisor, `vicesuper` reviewer, `planner`, `worker1..3` workers | Software work with a DAG and full-diff review |
 | `studio-crew` | `director` supervisor, `builder-a`/`builder-b` workers, `gauntlet` and `viewer-value` reviewers | Two builders making competing variants, graded blind |
 | `small` | `super` supervisor, `w1..3` workers | Parallel tasks without a reviewer |
 

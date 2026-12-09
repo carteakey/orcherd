@@ -38,7 +38,7 @@ orcherd task create --title "Cart API" --spec-file briefs/cart.md --reviewer vic
 orcherd task create --title "Checkout UI" --spec-file briefs/ui.md --deps <task-1>
 
 # Start a worker in its own worktree on the first task
-orcherd spawn --seat zcode1 --agent claude --worktree new-child --task <task-1>
+orcherd spawn --seat worker1 --agent claude --worktree new-child --task <task-1>
 
 # Keep doorbells flowing
 orcherd daemon start

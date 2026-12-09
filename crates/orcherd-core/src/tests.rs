@@ -118,7 +118,7 @@ fn template_seeding_for_all_three_templates() {
     let mut store = Store::open_in_memory().expect("in-memory store");
 
     for (name, tpl, expected) in [
-        ("t-review", TemplateKind::ReviewCrew, vec!["super", "vicesuper", "planner", "zcode1", "zcode2", "zcode3"]),
+        ("t-review", TemplateKind::ReviewCrew, vec!["super", "vicesuper", "planner", "worker1", "worker2", "worker3"]),
         ("t-studio", TemplateKind::StudioCrew, vec!["director", "builder-a", "builder-b", "gauntlet", "viewer-value"]),
         ("t-small", TemplateKind::Small, vec!["super", "w1", "w2", "w3"]),
     ] {
@@ -147,7 +147,7 @@ fn idempotent_mutation_receipts_and_conflict_detection() {
     init_review_team(&mut store);
 
     let actor = seat_actor("super");
-    let op1 = task_create_op("Build P1", vec![], Some("zcode1"), Some("vicesuper"));
+    let op1 = task_create_op("Build P1", vec![], Some("worker1"), Some("vicesuper"));
 
     let receipt_a = store
         .apply(&actor, RequestEnvelope::new(op1.clone()).with_request_id("req-100"))
@@ -198,9 +198,9 @@ fn reviewer_blindness_invariant_enforced_across_ops() {
     init_review_team(&mut store);
 
     let err1 = store
-        .apply(&seat_actor("super"), RequestEnvelope::new(task_create_op("Self review", vec![], Some("zcode1"), Some("zcode1"))))
+        .apply(&seat_actor("super"), RequestEnvelope::new(task_create_op("Self review", vec![], Some("worker1"), Some("worker1"))))
         .expect_err("self-review on TaskCreate");
-    assert!(matches!(err1, Error::ReviewerBlindness { ref seat } if seat == "zcode1"));
+    assert!(matches!(err1, Error::ReviewerBlindness { ref seat } if seat == "worker1"));
 
     let ReceiptData::Task(task) = store
         .apply(&seat_actor("super"), RequestEnvelope::new(task_create_op("Valid task", vec![], None, Some("vicesuper"))))
@@ -234,16 +234,16 @@ fn reviewer_blindness_invariant_enforced_across_ops() {
             &seat_actor("super"),
             RequestEnvelope::new(Op::TaskAssign {
                 task_id: task.task_id.clone(),
-                to_seat: "zcode1".to_string(),
+                to_seat: "worker1".to_string(),
                 reviewer: Some("vicesuper".to_string()),
                 spec: None,
                 override_wip: false,
             }),
         )
-        .expect("assign to zcode1");
+        .expect("assign to worker1");
     store
         .apply(
-            &seat_actor("zcode1"),
+            &seat_actor("worker1"),
             RequestEnvelope::new(Op::Done {
                 task_id: Some(task.task_id.clone()),
                 result: "All tests pass".to_string(),
@@ -257,7 +257,7 @@ fn reviewer_blindness_invariant_enforced_across_ops() {
 
     let err4 = store
         .apply(
-            &seat_actor("zcode1"),
+            &seat_actor("worker1"),
             RequestEnvelope::new(Op::Verdict {
                 task_id: task.task_id,
                 verdict: VerdictKind::Pass,
@@ -265,7 +265,7 @@ fn reviewer_blindness_invariant_enforced_across_ops() {
             }),
         )
         .expect_err("self-verdict must fail");
-    assert!(matches!(err4, Error::ReviewerBlindness { ref seat } if seat == "zcode1"));
+    assert!(matches!(err4, Error::ReviewerBlindness { ref seat } if seat == "worker1"));
 }
 
 #[test]
@@ -274,14 +274,14 @@ fn dag_auto_unblocking_on_done_and_verdict_pass() {
     init_review_team(&mut store);
 
     let ReceiptData::Task(task_a) = store
-        .apply(&seat_actor("super"), RequestEnvelope::new(task_create_op("Task A", vec![], Some("zcode1"), None)))
+        .apply(&seat_actor("super"), RequestEnvelope::new(task_create_op("Task A", vec![], Some("worker1"), None)))
         .expect("create A")
         .data
     else {
         panic!("expected Task");
     };
     let ReceiptData::Task(task_b) = store
-        .apply(&seat_actor("super"), RequestEnvelope::new(task_create_op("Task B", vec![], Some("zcode2"), Some("vicesuper"))))
+        .apply(&seat_actor("super"), RequestEnvelope::new(task_create_op("Task B", vec![], Some("worker2"), Some("vicesuper"))))
         .expect("create B")
         .data
     else {
@@ -301,7 +301,7 @@ fn dag_auto_unblocking_on_done_and_verdict_pass() {
 
     let ReceiptData::DoneResult { unblocked_task_ids, .. } = store
         .apply(
-            &seat_actor("zcode1"),
+            &seat_actor("worker1"),
             RequestEnvelope::new(Op::Done {
                 task_id: Some(task_a.task_id),
                 result: "A finished".to_string(),
@@ -320,7 +320,7 @@ fn dag_auto_unblocking_on_done_and_verdict_pass() {
 
     store
         .apply(
-            &seat_actor("zcode2"),
+            &seat_actor("worker2"),
             RequestEnvelope::new(Op::Done {
                 task_id: Some(task_b.task_id.clone()),
                 result: "B ready for review".to_string(),
@@ -364,7 +364,7 @@ fn three_round_fix_auto_escalation() {
     init_review_team(&mut store);
 
     let ReceiptData::Task(task) = store
-        .apply(&seat_actor("super"), RequestEnvelope::new(task_create_op("Tricky parser", vec![], Some("zcode1"), Some("vicesuper"))))
+        .apply(&seat_actor("super"), RequestEnvelope::new(task_create_op("Tricky parser", vec![], Some("worker1"), Some("vicesuper"))))
         .expect("create task")
         .data
     else {
@@ -374,7 +374,7 @@ fn three_round_fix_auto_escalation() {
     for expected_round in 1..=2 {
         store
             .apply(
-                &seat_actor("zcode1"),
+                &seat_actor("worker1"),
                 RequestEnvelope::new(Op::Done {
                     task_id: Some(task.task_id.clone()),
                     result: format!("Attempt {expected_round}"),
@@ -408,7 +408,7 @@ fn three_round_fix_auto_escalation() {
 
     store
         .apply(
-            &seat_actor("zcode1"),
+            &seat_actor("worker1"),
             RequestEnvelope::new(Op::Done {
                 task_id: Some(task.task_id.clone()),
                 result: "Attempt 3".to_string(),
@@ -457,7 +457,7 @@ fn three_strike_circuit_breaker_across_retry_chain() {
     init_review_team(&mut store);
 
     let ReceiptData::SpawnPrepared { task: Some(task1), dispatch: Some(d1), .. } = store
-        .apply(&seat_actor("super"), RequestEnvelope::new(spawn_prepare_op("zcode1", Some("Flaky build task"), None)))
+        .apply(&seat_actor("super"), RequestEnvelope::new(spawn_prepare_op("worker1", Some("Flaky build task"), None)))
         .expect("spawn 1")
         .data
     else {
@@ -468,7 +468,7 @@ fn three_strike_circuit_breaker_across_retry_chain() {
         .apply(
             &human(),
             RequestEnvelope::new(Op::DaemonEscalate {
-                seat: "zcode1".to_string(),
+                seat: "worker1".to_string(),
                 dispatch_id: Some(d1.dispatch_id.clone()),
                 stop_reason: "exited".to_string(),
                 detail: "Exit 1".to_string(),
@@ -483,7 +483,7 @@ fn three_strike_circuit_breaker_across_retry_chain() {
     assert_eq!(d1_after.state, DispatchState::SettledFailed);
 
     let ReceiptData::SpawnPrepared { dispatch: Some(d2), .. } = store
-        .apply(&seat_actor("super"), RequestEnvelope::new(spawn_prepare_op("zcode1", None, Some(d1.dispatch_id))))
+        .apply(&seat_actor("super"), RequestEnvelope::new(spawn_prepare_op("worker1", None, Some(d1.dispatch_id))))
         .expect("spawn 2")
         .data
     else {
@@ -495,7 +495,7 @@ fn three_strike_circuit_breaker_across_retry_chain() {
         .apply(
             &human(),
             RequestEnvelope::new(Op::DaemonEscalate {
-                seat: "zcode1".to_string(),
+                seat: "worker1".to_string(),
                 dispatch_id: Some(d2.dispatch_id.clone()),
                 stop_reason: "lost".to_string(),
                 detail: "Lost connection".to_string(),
@@ -510,7 +510,7 @@ fn three_strike_circuit_breaker_across_retry_chain() {
     assert_eq!(d2_after.state, DispatchState::SettledFailed);
 
     let ReceiptData::SpawnPrepared { dispatch: Some(d3), .. } = store
-        .apply(&seat_actor("super"), RequestEnvelope::new(spawn_prepare_op("zcode1", None, Some(d2.dispatch_id))))
+        .apply(&seat_actor("super"), RequestEnvelope::new(spawn_prepare_op("worker1", None, Some(d2.dispatch_id))))
         .expect("spawn 3")
         .data
     else {
@@ -522,7 +522,7 @@ fn three_strike_circuit_breaker_across_retry_chain() {
         .apply(
             &human(),
             RequestEnvelope::new(Op::DaemonEscalate {
-                seat: "zcode1".to_string(),
+                seat: "worker1".to_string(),
                 dispatch_id: Some(d3.dispatch_id.clone()),
                 stop_reason: "exited".to_string(),
                 detail: "Third crash".to_string(),
@@ -546,7 +546,7 @@ fn three_strike_circuit_breaker_across_retry_chain() {
     assert_eq!(failed_task.status, TaskStatus::Failed);
 
     let retry4_err = store
-        .apply(&seat_actor("super"), RequestEnvelope::new(spawn_prepare_op("zcode1", None, Some(d3.dispatch_id))))
+        .apply(&seat_actor("super"), RequestEnvelope::new(spawn_prepare_op("worker1", None, Some(d3.dispatch_id))))
         .expect_err("4th retry must be rejected by circuit breaker");
     assert!(matches!(retry4_err, Error::CircuitBroken { failures: 3, .. }));
 }
@@ -557,7 +557,7 @@ fn human_approval_guard_for_seat_remove_and_handoff() {
     init_review_team(&mut store);
 
     let ReceiptData::Gate(rem_gate) = store
-        .apply(&seat_actor("super"), RequestEnvelope::new(Op::SeatRemove { seat: "zcode3".to_string() }))
+        .apply(&seat_actor("super"), RequestEnvelope::new(Op::SeatRemove { seat: "worker3".to_string() }))
         .expect("request remove")
         .data
     else {
@@ -576,8 +576,8 @@ fn human_approval_guard_for_seat_remove_and_handoff() {
         .expect("human approve remove");
 
     let missing_err = store
-        .apply(&human(), RequestEnvelope::new(Op::SeatShow { seat: "zcode3".to_string() }))
-        .expect_err("zcode3 must be deleted");
+        .apply(&human(), RequestEnvelope::new(Op::SeatShow { seat: "worker3".to_string() }))
+        .expect_err("worker3 must be deleted");
     assert!(matches!(missing_err, Error::NotFound { entity: "seat", .. }));
 
     let ReceiptData::Gate(role_gate) = store
@@ -623,7 +623,7 @@ fn warm_seat_reuse_ask_reply_bulletin_findings_and_doorbell() {
     let team_id = init_review_team(&mut store);
 
     let ReceiptData::SpawnPrepared { dispatch: Some(d1), warm_reuse: warm1, .. } = store
-        .apply(&seat_actor("super"), RequestEnvelope::new(spawn_prepare_op("zcode1", Some("Task 1 spec"), None)))
+        .apply(&seat_actor("super"), RequestEnvelope::new(spawn_prepare_op("worker1", Some("Task 1 spec"), None)))
         .expect("cold spawn")
         .data
     else {
@@ -635,7 +635,7 @@ fn warm_seat_reuse_ask_reply_bulletin_findings_and_doorbell() {
         .apply(
             &seat_actor("super"),
             RequestEnvelope::new(Op::SpawnBindAddress {
-                seat: "zcode1".to_string(),
+                seat: "worker1".to_string(),
                 dispatch_id: Some(d1.dispatch_id),
                 address: Address::Core { machine: None, terminal: "t4".to_string() },
                 worktree_path: None,
@@ -647,7 +647,7 @@ fn warm_seat_reuse_ask_reply_bulletin_findings_and_doorbell() {
 
     let ReceiptData::Gate(q_gate) = store
         .apply(
-            &seat_actor("zcode1"),
+            &seat_actor("worker1"),
             RequestEnvelope::new(Op::Ask {
                 task_id: None,
                 question: "Which crate owns the socket?".to_string(),
@@ -673,7 +673,7 @@ fn warm_seat_reuse_ask_reply_bulletin_findings_and_doorbell() {
 
     store
         .apply(
-            &seat_actor("zcode1"),
+            &seat_actor("worker1"),
             RequestEnvelope::new(Op::InboxRead {
                 peek: false,
                 seat: None,
@@ -684,7 +684,7 @@ fn warm_seat_reuse_ask_reply_bulletin_findings_and_doorbell() {
 
     store
         .apply(
-            &seat_actor("zcode1"),
+            &seat_actor("worker1"),
             RequestEnvelope::new(Op::Done {
                 task_id: None,
                 result: "Done task 1".to_string(),
@@ -697,7 +697,7 @@ fn warm_seat_reuse_ask_reply_bulletin_findings_and_doorbell() {
         .expect("done 1");
 
     let ReceiptData::SpawnPrepared { dispatch: Some(d2), warm_reuse: warm2, .. } = store
-        .apply(&seat_actor("super"), RequestEnvelope::new(spawn_prepare_op("zcode1", Some("Task 2 on warm seat"), None)))
+        .apply(&seat_actor("super"), RequestEnvelope::new(spawn_prepare_op("worker1", Some("Task 2 on warm seat"), None)))
         .expect("warm spawn")
         .data
     else {
@@ -711,7 +711,7 @@ fn warm_seat_reuse_ask_reply_bulletin_findings_and_doorbell() {
             &seat_actor("super"),
             RequestEnvelope::new(Op::BulletinPost {
                 subject: Some("Wave 1 update".to_string()),
-                body: "Heads up @zcode2 please check findings".to_string(),
+                body: "Heads up @worker2 please check findings".to_string(),
                 mentions: vec![],
                 reply_to: None,
                 kind: Some(PostKind::Authorized),
@@ -719,7 +719,7 @@ fn warm_seat_reuse_ask_reply_bulletin_findings_and_doorbell() {
         )
         .expect("bulletin post");
 
-    let undelivered = store.list_undelivered_inbox(&team_id, "zcode2").expect("undelivered");
+    let undelivered = store.list_undelivered_inbox(&team_id, "worker2").expect("undelivered");
     assert_eq!(undelivered.len(), 1);
     assert_eq!(undelivered[0].kind, InboxKind::Mention);
 
@@ -731,17 +731,17 @@ fn warm_seat_reuse_ask_reply_bulletin_findings_and_doorbell() {
         .apply(
             &human(),
             RequestEnvelope::new(Op::DaemonRecordDoorbell {
-                seat: "zcode2".to_string(),
+                seat: "worker2".to_string(),
                 rung_through_seq: undelivered[0].seq,
                 outcome: DoorbellOutcome::Confirmed,
             }),
         )
         .expect("record doorbell");
-    assert!(store.list_undelivered_inbox(&team_id, "zcode2").expect("after delivery").is_empty());
+    assert!(store.list_undelivered_inbox(&team_id, "worker2").expect("after delivery").is_empty());
 
     store
         .apply(
-            &seat_actor("zcode1"),
+            &seat_actor("worker1"),
             RequestEnvelope::new(Op::FindingAdd {
                 title: "WAL busy timeout prevents SQLITE_BUSY".to_string(),
                 evidence: "5000ms busy_timeout tested under concurrent writers".to_string(),
@@ -767,9 +767,9 @@ fn send_selectors_prefix_resolution_and_seat_lifecycle_ops() {
     let mut store = Store::open_in_memory().expect("store");
     init_review_team(&mut store);
 
-    // Prefix resolution: "zcode" matches zcode1, zcode2, zcode3 -> AmbiguousPrefix
+    // Prefix resolution: "worker" matches worker1, worker2, worker3 -> AmbiguousPrefix
     let ambig = store
-        .apply(&human(), RequestEnvelope::new(Op::SeatShow { seat: "zcode".to_string() }))
+        .apply(&human(), RequestEnvelope::new(Op::SeatShow { seat: "worker".to_string() }))
         .expect_err("ambiguous seat prefix");
     assert!(matches!(ambig, Error::AmbiguousPrefix { entity: "seat", .. }));
 
@@ -783,7 +783,7 @@ fn send_selectors_prefix_resolution_and_seat_lifecycle_ops() {
     };
     assert_eq!(vice.name, "vicesuper");
 
-    // Send to @workers (zcode1, zcode2, zcode3) and @reviewers (vicesuper)
+    // Send to @workers (worker1, worker2, worker3) and @reviewers (vicesuper)
     let ReceiptData::Sent { recipients: w_recips, .. } = store
         .apply(
             &seat_actor("super"),
@@ -798,11 +798,11 @@ fn send_selectors_prefix_resolution_and_seat_lifecycle_ops() {
     else {
         panic!("expected Sent");
     };
-    assert_eq!(w_recips, vec!["zcode1", "zcode2", "zcode3"]);
+    assert_eq!(w_recips, vec!["worker1", "worker2", "worker3"]);
 
-    // Spawn a dispatch on zcode1, then test SeatAbandon returning task to Ready
+    // Spawn a dispatch on worker1, then test SeatAbandon returning task to Ready
     let ReceiptData::SpawnPrepared { task: Some(t), dispatch: Some(d), .. } = store
-        .apply(&seat_actor("super"), RequestEnvelope::new(spawn_prepare_op("zcode1", Some("Abandon test"), None)))
+        .apply(&seat_actor("super"), RequestEnvelope::new(spawn_prepare_op("worker1", Some("Abandon test"), None)))
         .expect("spawn")
         .data
     else {
@@ -908,7 +908,7 @@ fn a_stuck_doorbell_escalates_to_the_supervisor_once_and_stays_undelivered() {
         .apply(
             &seat_actor("super"),
             RequestEnvelope::new(Op::Send {
-                to: "zcode1".to_string(),
+                to: "worker1".to_string(),
                 subject: "craft check".to_string(),
                 body: "answer".to_string(),
             }),
@@ -918,7 +918,7 @@ fn a_stuck_doorbell_escalates_to_the_supervisor_once_and_stays_undelivered() {
         .apply(
             &human(),
             RequestEnvelope::new(Op::SeatRebind {
-                seat: "zcode1".to_string(),
+                seat: "worker1".to_string(),
                 address: Address::Core {
                     machine: None,
                     terminal: "t1".to_string(),
@@ -926,7 +926,7 @@ fn a_stuck_doorbell_escalates_to_the_supervisor_once_and_stays_undelivered() {
             }),
         )
         .unwrap();
-    let seq = store.list_undelivered_inbox(&team_id, "zcode1").unwrap()[0].seq;
+    let seq = store.list_undelivered_inbox(&team_id, "worker1").unwrap()[0].seq;
 
     let escalations = |store: &mut Store| {
         let ReceiptData::Inbox(items) = store
@@ -946,7 +946,7 @@ fn a_stuck_doorbell_escalates_to_the_supervisor_once_and_stays_undelivered() {
             .apply(
                 &human(),
                 RequestEnvelope::new(Op::DaemonRecordDoorbell {
-                    seat: "zcode1".to_string(),
+                    seat: "worker1".to_string(),
                     rung_through_seq: seq,
                     outcome: DoorbellOutcome::StatusMismatch,
                 }),
@@ -954,7 +954,7 @@ fn a_stuck_doorbell_escalates_to_the_supervisor_once_and_stays_undelivered() {
             .unwrap();
     }
     assert_eq!(escalations(&mut store), 1, "deduplicated to one notice");
-    assert_eq!(store.list_undelivered_inbox(&team_id, "zcode1").unwrap().len(), 1);
+    assert_eq!(store.list_undelivered_inbox(&team_id, "worker1").unwrap().len(), 1);
 }
 
 #[test]
@@ -964,7 +964,7 @@ fn freeze_stops_new_work_until_unfreeze_and_only_supervisor_or_human_may_freeze(
     let team_id = init_review_team(&mut store);
     let freeze = |reason: &str| RequestEnvelope::new(Op::Freeze { reason: reason.to_string() });
 
-    let denied = store.apply(&seat_actor("zcode1"), freeze("stop")).unwrap_err();
+    let denied = store.apply(&seat_actor("worker1"), freeze("stop")).unwrap_err();
     assert!(matches!(denied, Error::PermissionDenied(_)), "{denied}");
     assert!(store.apply(&human(), freeze("  ")).is_err(), "a freeze needs a reason");
 
@@ -972,14 +972,14 @@ fn freeze_stops_new_work_until_unfreeze_and_only_supervisor_or_human_may_freeze(
     let team = store.resolve_team(Some(&team_id)).unwrap();
     assert!(team.paused_at.is_some());
     assert_eq!(team.paused_reason.as_deref(), Some("importer wiped the lake"));
-    let notices = store.list_undelivered_inbox(&team_id, "zcode1").unwrap();
+    let notices = store.list_undelivered_inbox(&team_id, "worker1").unwrap();
     assert!(notices.iter().any(|i| i.kind == InboxKind::Notice && i.subject.starts_with("Team frozen")));
 
     let refused = store
-        .apply(&seat_actor("super"), RequestEnvelope::new(task_create_op("new work", vec![], Some("zcode1"), None)))
+        .apply(&seat_actor("super"), RequestEnvelope::new(task_create_op("new work", vec![], Some("worker1"), None)))
         .unwrap_err();
     assert!(refused.to_string().contains("importer wiped the lake"), "{refused}");
-    let refused = store.apply(&seat_actor("super"), RequestEnvelope::new(spawn_prepare_op("zcode2", Some("go"), None))).unwrap_err();
+    let refused = store.apply(&seat_actor("super"), RequestEnvelope::new(spawn_prepare_op("worker2", Some("go"), None))).unwrap_err();
     assert!(refused.to_string().contains("team is frozen"), "{refused}");
     // Planning without starting work still works.
     store.apply(&seat_actor("super"), RequestEnvelope::new(task_create_op("later", vec![], None, None))).unwrap();
@@ -987,5 +987,5 @@ fn freeze_stops_new_work_until_unfreeze_and_only_supervisor_or_human_may_freeze(
     store.apply(&human(), RequestEnvelope::new(Op::Unfreeze)).unwrap();
     let team = store.resolve_team(Some(&team_id)).unwrap();
     assert!(team.paused_at.is_none() && team.paused_reason.is_none());
-    store.apply(&seat_actor("super"), RequestEnvelope::new(spawn_prepare_op("zcode2", Some("go"), None))).unwrap();
+    store.apply(&seat_actor("super"), RequestEnvelope::new(spawn_prepare_op("worker2", Some("go"), None))).unwrap();
 }

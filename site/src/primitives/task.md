@@ -8,7 +8,7 @@ orcherd task create --title "Cart API" --spec-file briefs/cart.md \
   --reviewer vicesuper --deps <task-a>,<task-b> --issue owner/repo#42
 orcherd task list --ready          # open work only; --all or --status completed for the rest
 orcherd task show <task>
-orcherd task assign <task> --to zcode1
+orcherd task assign <task> --to worker1
 ```
 
 ## Statuses

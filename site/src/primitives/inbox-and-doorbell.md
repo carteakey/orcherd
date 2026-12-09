@@ -50,7 +50,7 @@ Blocked on a decision: `orcherd ask --question "<q>"`, then end your turn. Full 
 ## Sending messages
 
 ```sh
-orcherd send --to zcode1 --subject "Use the v2 client" --body-file note.md
+orcherd send --to worker1 --subject "Use the v2 client" --body-file note.md
 orcherd send --to @workers --subject "Rebase on main" --body-file note.md   # also @all, @idle, @reviewers
 ```
 

@@ -167,7 +167,7 @@ fn per_seat_wip_limit_blocks_second_active_task_and_audits_supervisor_override()
     // Worker claims first task cleanly.
     store
         .apply(
-            &seat("zcode1"),
+            &seat("worker1"),
             RequestEnvelope::new(Op::TaskClaim {
                 task_id: t1.task_id.clone(),
                 override_wip: false,
@@ -178,7 +178,7 @@ fn per_seat_wip_limit_blocks_second_active_task_and_audits_supervisor_override()
     // Claiming a second task fails with a clear WIP error naming t1.
     let err = store
         .apply(
-            &seat("zcode1"),
+            &seat("worker1"),
             RequestEnvelope::new(Op::TaskClaim {
                 task_id: t2.task_id.clone(),
                 override_wip: false,
@@ -191,7 +191,7 @@ fn per_seat_wip_limit_blocks_second_active_task_and_audits_supervisor_override()
     // Worker cannot pass `--override` to bypass its own WIP limit.
     let denied = store
         .apply(
-            &seat("zcode1"),
+            &seat("worker1"),
             RequestEnvelope::new(Op::TaskClaim {
                 task_id: t2.task_id.clone(),
                 override_wip: true,
@@ -206,7 +206,7 @@ fn per_seat_wip_limit_blocks_second_active_task_and_audits_supervisor_override()
             &seat("super"),
             RequestEnvelope::new(Op::TaskAssign {
                 task_id: t2.task_id.clone(),
-                to_seat: "zcode1".to_string(),
+                to_seat: "worker1".to_string(),
                 reviewer: None,
                 spec: None,
                 override_wip: false,
@@ -221,7 +221,7 @@ fn per_seat_wip_limit_blocks_second_active_task_and_audits_supervisor_override()
             &seat("super"),
             RequestEnvelope::new(Op::TaskAssign {
                 task_id: t2.task_id.clone(),
-                to_seat: "zcode1".to_string(),
+                to_seat: "worker1".to_string(),
                 reviewer: None,
                 spec: None,
                 override_wip: true,
@@ -250,10 +250,10 @@ fn per_seat_wip_limit_blocks_second_active_task_and_audits_supervisor_override()
         override_row.detail_json
     );
 
-    // Once zcode1 reads its inbox and hands in t1 and t2 (moving them to `review`), zcode1 can claim t3 cleanly.
+    // Once worker1 reads its inbox and hands in t1 and t2 (moving them to `review`), worker1 can claim t3 cleanly.
     store
         .apply(
-            &seat("zcode1"),
+            &seat("worker1"),
             RequestEnvelope::new(Op::InboxRead {
                 peek: false,
                 seat: None,
@@ -264,7 +264,7 @@ fn per_seat_wip_limit_blocks_second_active_task_and_audits_supervisor_override()
     for tid in [&t1.task_id, &t2.task_id] {
         store
             .apply(
-                &seat("zcode1"),
+                &seat("worker1"),
                 RequestEnvelope::new(Op::Done {
                     task_id: Some(tid.clone()),
                     result: "Done".to_string(),
@@ -278,7 +278,7 @@ fn per_seat_wip_limit_blocks_second_active_task_and_audits_supervisor_override()
     }
     let ReceiptData::Task(claimed_t3) = store
         .apply(
-            &seat("zcode1"),
+            &seat("worker1"),
             RequestEnvelope::new(Op::TaskClaim {
                 task_id: t3.task_id.clone(),
                 override_wip: false,
@@ -290,7 +290,7 @@ fn per_seat_wip_limit_blocks_second_active_task_and_audits_supervisor_override()
         panic!("expected Task");
     };
     assert_eq!(claimed_t3.status, TaskStatus::InProgress);
-    assert_eq!(claimed_t3.assignee_seat.as_deref(), Some("zcode1"));
+    assert_eq!(claimed_t3.assignee_seat.as_deref(), Some("worker1"));
 }
 
 #[test]
@@ -371,7 +371,7 @@ fn task_list_defaults_to_open_work_and_archive_preserves_queryable_history() {
     // Workers cannot archive; supervisor archives finished tasks without touching open ones.
     let denied = store
         .apply(
-            &seat("zcode1"),
+            &seat("worker1"),
             RequestEnvelope::new(Op::TaskArchive {
                 done_before: None,
                 limit: None,
@@ -462,7 +462,7 @@ fn bulletin_list_tracks_seat_cursor_and_archives_without_deleting() {
     // Seat's first `bulletin list` sees all 3 posts and advances its cursor.
     let first = store
         .apply(
-            &seat("zcode1"),
+            &seat("worker1"),
             RequestEnvelope::new(Op::BulletinList {
                 after_seq: None,
                 limit: None,
@@ -491,7 +491,7 @@ fn bulletin_list_tracks_seat_cursor_and_archives_without_deleting() {
         .unwrap();
     let second = store
         .apply(
-            &seat("zcode1"),
+            &seat("worker1"),
             RequestEnvelope::new(Op::BulletinList {
                 after_seq: None,
                 limit: None,
@@ -513,7 +513,7 @@ fn bulletin_list_tracks_seat_cursor_and_archives_without_deleting() {
     // Because `peek: true` was used, reading again still sees Update 4.
     let third = store
         .apply(
-            &seat("zcode1"),
+            &seat("worker1"),
             RequestEnvelope::new(Op::BulletinList {
                 after_seq: None,
                 limit: None,
@@ -592,7 +592,7 @@ fn budgeted_task_renders_stop_rule_in_inbox_flags_overrun_in_status_and_supports
                 spec: "Refactor parser cleanly.".to_string(),
                 priority: TaskPriority::P1,
                 deps: vec![],
-                assign: Some("zcode1".to_string()),
+                assign: Some("worker1".to_string()),
                 reviewer: Some("vicesuper".to_string()),
                 issue_ref: None,
                 parent_id: None,
@@ -611,7 +611,7 @@ fn budgeted_task_renders_stop_rule_in_inbox_flags_overrun_in_status_and_supports
     assert_eq!(task.budget_tokens, Some(40_000));
 
     // Assigned inbox brief must include the budget and stop rule with `--outcome partial`.
-    let z1_inbox = store.list_undelivered_inbox(&team_id, "zcode1").unwrap();
+    let z1_inbox = store.list_undelivered_inbox(&team_id, "worker1").unwrap();
     assert_eq!(z1_inbox.len(), 1);
     assert!(
         z1_inbox[0].body.contains("15 min / 40000 tokens")
@@ -624,7 +624,7 @@ fn budgeted_task_renders_stop_rule_in_inbox_flags_overrun_in_status_and_supports
     // Claiming sets `started_at`. Backdating `started_at` by 25 minutes surfaces an overrun in `status`.
     store
         .apply(
-            &seat("zcode1"),
+            &seat("worker1"),
             RequestEnvelope::new(Op::TaskClaim {
                 task_id: task.task_id.clone(),
                 override_wip: false,
@@ -657,7 +657,7 @@ fn budgeted_task_renders_stop_rule_in_inbox_flags_overrun_in_status_and_supports
             .apply(
                 &human(),
                 RequestEnvelope::new(Op::DaemonEscalate {
-                    seat: "zcode1".to_string(),
+                    seat: "worker1".to_string(),
                     dispatch_id: Some(task.task_id.clone()),
                     stop_reason: "budget_overrun".to_string(),
                     detail: "Exceeded 15m budget".to_string(),
@@ -676,11 +676,11 @@ fn budgeted_task_renders_stop_rule_in_inbox_flags_overrun_in_status_and_supports
     // Worker stops at budget with `done --outcome partial`: moves task to `blocked` and wakes supervisor.
     let ReceiptData::DoneResult { task: after_partial, .. } = store
         .apply(
-            &seat("zcode1"),
+            &seat("worker1"),
             RequestEnvelope::new(Op::Done {
                 task_id: Some(task.task_id.clone()),
                 result: "Completed lexer split; parser next.".to_string(),
-                branch: Some("orcherd/zcode1".to_string()),
+                branch: Some("orcherd/worker1".to_string()),
                 commit_sha: Some("abc1234".to_string()),
                 outcome: DoneOutcome::Partial,
                 force: false,
@@ -707,7 +707,7 @@ fn done_refuses_when_caller_has_unread_supervisor_messages_unless_forced() {
     let task = create_task(&mut store, "Cut A", TaskPriority::P1);
     store
         .apply(
-            &seat("zcode1"),
+            &seat("worker1"),
             RequestEnvelope::new(Op::TaskClaim {
                 task_id: task.task_id.clone(),
                 override_wip: false,
@@ -715,12 +715,12 @@ fn done_refuses_when_caller_has_unread_supervisor_messages_unless_forced() {
         )
         .unwrap();
 
-    // Supervisor sends a follow-up instruction to `zcode1` mid-task.
+    // Supervisor sends a follow-up instruction to `worker1` mid-task.
     store
         .apply(
             &seat("super"),
             RequestEnvelope::new(Op::Send {
-                to: "zcode1".to_string(),
+                to: "worker1".to_string(),
                 subject: "Hold up".to_string(),
                 body: "Adjust the opening timing before submitting.".to_string(),
             }),
@@ -730,7 +730,7 @@ fn done_refuses_when_caller_has_unread_supervisor_messages_unless_forced() {
     // `done` without `--force` is refused while the supervisor message is unread.
     let err = store
         .apply(
-            &seat("zcode1"),
+            &seat("worker1"),
             RequestEnvelope::new(Op::Done {
                 task_id: Some(task.task_id.clone()),
                 result: "Stale build".to_string(),
@@ -752,7 +752,7 @@ fn done_refuses_when_caller_has_unread_supervisor_messages_unless_forced() {
     // Reading inbox clears the guard so `done` succeeds cleanly.
     store
         .apply(
-            &seat("zcode1"),
+            &seat("worker1"),
             RequestEnvelope::new(Op::InboxRead {
                 peek: false,
                 seat: None,
@@ -762,7 +762,7 @@ fn done_refuses_when_caller_has_unread_supervisor_messages_unless_forced() {
         .unwrap();
     let ReceiptData::DoneResult { task: done_task, .. } = store
         .apply(
-            &seat("zcode1"),
+            &seat("worker1"),
             RequestEnvelope::new(Op::Done {
                 task_id: Some(task.task_id.clone()),
                 result: "Updated build".to_string(),
@@ -783,7 +783,7 @@ fn done_refuses_when_caller_has_unread_supervisor_messages_unless_forced() {
     let t2 = create_task(&mut store, "Cut B", TaskPriority::P1);
     store
         .apply(
-            &seat("zcode1"),
+            &seat("worker1"),
             RequestEnvelope::new(Op::TaskClaim {
                 task_id: t2.task_id.clone(),
                 override_wip: false,
@@ -794,7 +794,7 @@ fn done_refuses_when_caller_has_unread_supervisor_messages_unless_forced() {
         .apply(
             &human(),
             RequestEnvelope::new(Op::Send {
-                to: "zcode1".to_string(),
+                to: "worker1".to_string(),
                 subject: "FYI".to_string(),
                 body: "Non-blocking note".to_string(),
             }),
@@ -802,7 +802,7 @@ fn done_refuses_when_caller_has_unread_supervisor_messages_unless_forced() {
         .unwrap();
     let ReceiptData::DoneResult { task: forced, .. } = store
         .apply(
-            &seat("zcode1"),
+            &seat("worker1"),
             RequestEnvelope::new(Op::Done {
                 task_id: Some(t2.task_id),
                 result: "Forced submit".to_string(),
@@ -828,7 +828,7 @@ fn fix_verdict_then_freeze_and_unfreeze_keeps_task_in_progress_and_refuses_stale
     let task = create_task(&mut store, "S7 #6", TaskPriority::P0);
     store
         .apply(
-            &seat("zcode1"),
+            &seat("worker1"),
             RequestEnvelope::new(Op::TaskClaim {
                 task_id: task.task_id.clone(),
                 override_wip: false,
@@ -840,7 +840,7 @@ fn fix_verdict_then_freeze_and_unfreeze_keeps_task_in_progress_and_refuses_stale
     for round in 1..=2 {
         store
             .apply(
-                &seat("zcode1"),
+                &seat("worker1"),
                 RequestEnvelope::new(Op::Done {
                     task_id: Some(task.task_id.clone()),
                     result: format!("Attempt {round}"),
@@ -893,7 +893,7 @@ fn fix_verdict_then_freeze_and_unfreeze_keeps_task_in_progress_and_refuses_stale
     assert!(!after_unfreeze.passed_verdict);
 
     // Assignee has an unread unfreeze notice so the daemon re-rings it.
-    let z1_unread = store.list_undelivered_inbox(&team_id, "zcode1").unwrap();
+    let z1_unread = store.list_undelivered_inbox(&team_id, "worker1").unwrap();
     assert!(
         z1_unread.iter().any(|i| i.subject.contains("unfrozen")),
         "expected unfreeze notice to re-ring assignee: {z1_unread:?}"

@@ -22,8 +22,8 @@ A bulletin post is the wrong tool for this: busy seats only read it late.
 To interrupt and hold a single busy worker without stopping the team:
 
 ```sh
-orcherd seat pause zcode2 --reason "Wait for the schema change"
-orcherd seat resume zcode2
+orcherd seat pause worker2 --reason "Wait for the schema change"
+orcherd seat resume worker2
 ```
 
 A paused seat gets no doorbells and is left out of `@all` broadcasts until it's resumed.

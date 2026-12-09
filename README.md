@@ -42,7 +42,7 @@ with `cargo install --path crates/orcherd-cli`.
 ```sh
 orcherd init --name shop --template review-crew --goal "Ship the checkout rewrite"
 orcherd task create --title "Cart API" --spec-file briefs/cart.md --reviewer vicesuper
-orcherd spawn --seat zcode1 --worktree new-child --task <task-id>
+orcherd spawn --seat worker1 --worktree new-child --task <task-id>
 orcherd daemon start
 ```
 

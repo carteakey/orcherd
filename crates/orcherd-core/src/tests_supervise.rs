@@ -47,7 +47,7 @@ fn task_in_review(store: &mut Store) -> Task {
                 spec: "Build cut A".to_string(),
                 priority: TaskPriority::default(),
                 deps: vec![],
-                assign: Some("zcode1".to_string()),
+                assign: Some("worker1".to_string()),
                 reviewer: Some("vicesuper".to_string()),
                 issue_ref: None,
                 parent_id: None,
@@ -66,7 +66,7 @@ fn task_in_review(store: &mut Store) -> Task {
 fn hand_in(store: &mut Store, task_id: &str) {
     store
         .apply(
-            &seat("zcode1"),
+            &seat("worker1"),
             RequestEnvelope::new(Op::InboxRead {
                 peek: false,
                 seat: None,
@@ -76,7 +76,7 @@ fn hand_in(store: &mut Store, task_id: &str) {
         .unwrap();
     store
         .apply(
-            &seat("zcode1"),
+            &seat("worker1"),
             RequestEnvelope::new(Op::Done {
                 task_id: Some(task_id.to_string()),
                 result: "done".to_string(),
@@ -110,11 +110,11 @@ fn a_fix_verdict_reaches_the_supervisor_as_well_as_the_assignee() {
     let task = task_in_review(&mut store);
     verdict(&mut store, &task.task_id, VerdictKind::Fix);
 
-    let to_builder = unread(&store, &team_id, "zcode1");
+    let to_builder = unread(&store, &team_id, "worker1");
     assert!(to_builder.iter().any(|i| i.kind == InboxKind::Verdict && i.subject.starts_with("Verdict FIX (round 1)")));
     let to_super = unread(&store, &team_id, "super");
     assert!(
-        to_super.iter().any(|i| i.kind == InboxKind::Verdict && i.subject.contains("FIX (round 1)") && i.subject.contains("sent to zcode1")),
+        to_super.iter().any(|i| i.kind == InboxKind::Verdict && i.subject.contains("FIX (round 1)") && i.subject.contains("sent to worker1")),
         "{to_super:?}"
     );
 }
@@ -132,7 +132,7 @@ fn reopening_a_task_keeps_its_review_round_so_the_third_fix_escalates() {
     assert_eq!(passed.review_round, 2);
 
     let reopen = |spec: &str| RequestEnvelope::new(Op::TaskReopen { task: task.task_id.clone(), spec: spec.to_string() });
-    let denied = store.apply(&seat("zcode2"), reopen("swap the socks")).unwrap_err();
+    let denied = store.apply(&seat("worker2"), reopen("swap the socks")).unwrap_err();
     assert!(matches!(denied, Error::PermissionDenied(_)), "{denied}");
 
     let r = store.apply(&human(), reopen("Owner round: swap the socks")).unwrap();
@@ -140,7 +140,7 @@ fn reopening_a_task_keeps_its_review_round_so_the_third_fix_escalates() {
     assert_eq!(reopened.status, TaskStatus::Assigned);
     assert_eq!(reopened.review_round, 2, "the round carries over");
     assert_eq!(reopened.spec, "Owner round: swap the socks");
-    assert!(unread(&store, &team_id, "zcode1").iter().any(|i| i.kind == InboxKind::Assigned && i.subject.starts_with("Reopened (review round 2)")));
+    assert!(unread(&store, &team_id, "worker1").iter().any(|i| i.kind == InboxKind::Assigned && i.subject.starts_with("Reopened (review round 2)")));
     assert!(store.apply(&human(), reopen("again")).is_err(), "only a finished task can be reopened");
 
     hand_in(&mut store, &task.task_id);
@@ -152,7 +152,7 @@ fn reopening_a_task_keeps_its_review_round_so_the_third_fix_escalates() {
 fn a_standing_brief_is_sent_now_and_again_on_every_fresh_launch() {
     let (_dir, mut store, team_id) = team();
     let brief = |text: &str| RequestEnvelope::new(Op::SeatBrief { seat: "vicesuper".to_string(), brief: text.to_string() });
-    assert!(matches!(store.apply(&seat("zcode1"), brief("x")).unwrap_err(), Error::PermissionDenied(_)));
+    assert!(matches!(store.apply(&seat("worker1"), brief("x")).unwrap_err(), Error::PermissionDenied(_)));
 
     let r = store.apply(&seat("super"), brief("Grade blind against the rubric in RUBRIC.md.")).unwrap();
     let ReceiptData::Seat(s) = r.data else { panic!("expected a seat") };
@@ -230,7 +230,7 @@ fn blocked_seat_produces_one_escalation_and_preserves_strike_counting() {
         .apply(
             &seat("super"),
             RequestEnvelope::new(Op::SpawnPrepare {
-                seat: "zcode1".to_string(),
+                seat: "worker1".to_string(),
                 role: None,
                 agent: Some("antigravity".to_string()),
                 model: None,
@@ -258,7 +258,7 @@ fn blocked_seat_produces_one_escalation_and_preserves_strike_counting() {
         .apply(
             &human(),
             RequestEnvelope::new(Op::DaemonRecordDoorbell {
-                seat: "zcode1".to_string(),
+                seat: "worker1".to_string(),
                 rung_through_seq: 1,
                 outcome: DoorbellOutcome::Blocked,
             }),
@@ -268,10 +268,10 @@ fn blocked_seat_produces_one_escalation_and_preserves_strike_counting() {
         .apply(
             &human(),
             RequestEnvelope::new(Op::DaemonEscalate {
-                seat: "zcode1".to_string(),
+                seat: "worker1".to_string(),
                 dispatch_id: Some(disp.dispatch_id.clone()),
                 stop_reason: "blocked".to_string(),
-                detail: "seat `zcode1` blocked on permission: Trust this folder?".to_string(),
+                detail: "seat `worker1` blocked on permission: Trust this folder?".to_string(),
             }),
         )
         .unwrap()
@@ -284,7 +284,7 @@ fn blocked_seat_produces_one_escalation_and_preserves_strike_counting() {
         .apply(
             &human(),
             RequestEnvelope::new(Op::DaemonEscalate {
-                seat: "zcode1".to_string(),
+                seat: "worker1".to_string(),
                 dispatch_id: Some(disp.dispatch_id.clone()),
                 stop_reason: "blocked".to_string(),
                 detail: "terminal `t4` is blocked on a dialog: blocked".to_string(),
@@ -307,7 +307,7 @@ fn blocked_seat_produces_one_escalation_and_preserves_strike_counting() {
         .apply(
             &human(),
             RequestEnvelope::new(Op::DaemonEscalate {
-                seat: "zcode1".to_string(),
+                seat: "worker1".to_string(),
                 dispatch_id: Some(disp.dispatch_id),
                 stop_reason: "exited".to_string(),
                 detail: "exit 1".to_string(),
@@ -330,7 +330,7 @@ fn stalled_escalation_deduplicates_sets_stop_reason_and_skips_supervisor() {
         .apply(
             &seat("super"),
             RequestEnvelope::new(Op::SpawnPrepare {
-                seat: "zcode1".to_string(),
+                seat: "worker1".to_string(),
                 role: None,
                 agent: Some("zcode".to_string()),
                 model: None,
@@ -358,7 +358,7 @@ fn stalled_escalation_deduplicates_sets_stop_reason_and_skips_supervisor() {
             .apply(
                 &human(),
                 RequestEnvelope::new(Op::DaemonEscalate {
-                    seat: "zcode1".to_string(),
+                    seat: "worker1".to_string(),
                     dispatch_id: Some(disp.dispatch_id.clone()),
                     stop_reason: "stalled".to_string(),
                     detail: "unchanged screen for 5 min".to_string(),
@@ -413,7 +413,7 @@ fn done_verdict_and_ask_refuse_finished_tasks_without_mutating_state() {
         .unwrap();
 
     // Mark existing inbox items read so we can verify refused ops ring nobody.
-    for s in ["super", "vicesuper", "zcode1"] {
+    for s in ["super", "vicesuper", "worker1"] {
         store
             .apply(
                 &seat(s),
@@ -428,7 +428,7 @@ fn done_verdict_and_ask_refuse_finished_tasks_without_mutating_state() {
 
     let done_err = store
         .apply(
-            &seat("zcode1"),
+            &seat("worker1"),
             RequestEnvelope::new(Op::Done {
                 task_id: Some(task.task_id.clone()),
                 result: "crossed repeat done".to_string(),
@@ -461,7 +461,7 @@ fn done_verdict_and_ask_refuse_finished_tasks_without_mutating_state() {
 
     let ask_err = store
         .apply(
-            &seat("zcode1"),
+            &seat("worker1"),
             RequestEnvelope::new(Op::Ask {
                 task_id: Some(task.task_id.clone()),
                 question: "follow-up on finished task".to_string(),
@@ -487,7 +487,7 @@ fn done_verdict_and_ask_refuse_finished_tasks_without_mutating_state() {
     // Asking the supervisor without a finished task id still succeeds cleanly.
     store
         .apply(
-            &seat("zcode1"),
+            &seat("worker1"),
             RequestEnvelope::new(Op::Ask {
                 task_id: None,
                 question: "general question".to_string(),
@@ -511,7 +511,7 @@ fn done_verdict_and_ask_refuse_finished_tasks_without_mutating_state() {
             .unwrap();
         let err = store
             .apply(
-                &seat("zcode1"),
+                &seat("worker1"),
                 RequestEnvelope::new(Op::Done {
                     task_id: Some(t.task_id.clone()),
                     result: "late done".to_string(),
@@ -547,7 +547,7 @@ fn replayed_done_and_verdict_with_same_request_id_return_original_receipt() {
                 spec: "finish it".to_string(),
                 priority: TaskPriority::default(),
                 deps: vec![],
-                assign: Some("zcode1".to_string()),
+                assign: Some("worker1".to_string()),
                 reviewer: None,
                 issue_ref: None,
                 parent_id: None,
@@ -572,15 +572,15 @@ fn replayed_done_and_verdict_with_same_request_id_return_original_receipt() {
         force: false,
     };
     let first = store
-        .apply(&seat("zcode1"), RequestEnvelope::new(done_op.clone()).with_request_id("req-done-1"))
+        .apply(&seat("worker1"), RequestEnvelope::new(done_op.clone()).with_request_id("req-done-1"))
         .unwrap();
     let replay = store
-        .apply(&seat("zcode1"), RequestEnvelope::new(done_op.clone()).with_request_id("req-done-1"))
+        .apply(&seat("worker1"), RequestEnvelope::new(done_op.clone()).with_request_id("req-done-1"))
         .unwrap();
     assert_eq!(first, replay);
     assert!(
         store
-            .apply(&seat("zcode1"), RequestEnvelope::new(done_op).with_request_id("req-done-2"))
+            .apply(&seat("worker1"), RequestEnvelope::new(done_op).with_request_id("req-done-2"))
             .is_err(),
         "a fresh request_id on the completed task must be refused"
     );
@@ -663,10 +663,10 @@ fn done_enforces_reviewer_blindness_and_records_assignee_on_unassigned_task() {
     // Another seat submitting `done` records itself as `assignee_seat`, so it cannot self-verdict.
     let ReceiptData::DoneResult { task: after_done, .. } = store
         .apply(
-            &seat("zcode1"),
+            &seat("worker1"),
             RequestEnvelope::new(Op::Done {
                 task_id: Some(task.task_id.clone()),
-                result: "built by zcode1".to_string(),
+                result: "built by worker1".to_string(),
                 branch: None,
                 commit_sha: None,
                 outcome: DoneOutcome::Succeeded,
@@ -679,11 +679,11 @@ fn done_enforces_reviewer_blindness_and_records_assignee_on_unassigned_task() {
         panic!("expected DoneResult");
     };
     assert_eq!(after_done.status, TaskStatus::Review);
-    assert_eq!(after_done.assignee_seat.as_deref(), Some("zcode1"));
+    assert_eq!(after_done.assignee_seat.as_deref(), Some("worker1"));
 
     let self_verdict = store
         .apply(
-            &seat("zcode1"),
+            &seat("worker1"),
             RequestEnvelope::new(Op::Verdict {
                 task_id: task.task_id.clone(),
                 verdict: VerdictKind::Pass,
@@ -691,7 +691,7 @@ fn done_enforces_reviewer_blindness_and_records_assignee_on_unassigned_task() {
             }),
         )
         .unwrap_err();
-    assert!(matches!(self_verdict, Error::ReviewerBlindness { ref seat } if seat == "zcode1"));
+    assert!(matches!(self_verdict, Error::ReviewerBlindness { ref seat } if seat == "worker1"));
 
     // The designated reviewer can still pass it.
     store
@@ -715,7 +715,7 @@ fn task_update_requires_supervisor_and_respects_freeze() {
     // Workers cannot jump task status directly via `task update`.
     let denied = store
         .apply(
-            &seat("zcode1"),
+            &seat("worker1"),
             RequestEnvelope::new(Op::TaskUpdate {
                 task_id: task.task_id.clone(),
                 status: Some(TaskStatus::Completed),
@@ -840,7 +840,7 @@ fn task_assign_skips_inbox_while_pending_and_assign_spawn_refuse_finished_tasks(
             &seat("super"),
             RequestEnvelope::new(Op::TaskAssign {
                 task_id: child.task_id.clone(),
-                to_seat: "zcode2".to_string(),
+                to_seat: "worker2".to_string(),
                 reviewer: None,
                 spec: None,
                 override_wip: false,
@@ -852,9 +852,9 @@ fn task_assign_skips_inbox_while_pending_and_assign_spawn_refuse_finished_tasks(
         panic!("expected Task");
     };
     assert_eq!(assigned_child.status, TaskStatus::Pending);
-    assert_eq!(assigned_child.assignee_seat.as_deref(), Some("zcode2"));
+    assert_eq!(assigned_child.assignee_seat.as_deref(), Some("worker2"));
     assert!(
-        unread(&store, &team_id, "zcode2").is_empty(),
+        unread(&store, &team_id, "worker2").is_empty(),
         "assignee must not be rung while prerequisites are unfinished"
     );
 
@@ -869,7 +869,7 @@ fn task_assign_skips_inbox_while_pending_and_assign_spawn_refuse_finished_tasks(
             }),
         )
         .unwrap();
-    let z2_items: Vec<_> = unread(&store, &team_id, "zcode2")
+    let z2_items: Vec<_> = unread(&store, &team_id, "worker2")
         .into_iter()
         .filter(|i| i.kind == InboxKind::Assigned && i.ref_id == child.task_id)
         .collect();
@@ -898,7 +898,7 @@ fn task_assign_skips_inbox_while_pending_and_assign_spawn_refuse_finished_tasks(
                 &seat("super"),
                 RequestEnvelope::new(Op::TaskAssign {
                     task_id: t.task_id.clone(),
-                    to_seat: "zcode2".to_string(),
+                    to_seat: "worker2".to_string(),
                     reviewer: None,
                     spec: None,
                     override_wip: false,
@@ -915,7 +915,7 @@ fn task_assign_skips_inbox_while_pending_and_assign_spawn_refuse_finished_tasks(
             .apply(
                 &seat("super"),
                 RequestEnvelope::new(Op::SpawnPrepare {
-                    seat: "zcode2".to_string(),
+                    seat: "worker2".to_string(),
                     role: None,
                     agent: None,
                     model: None,

@@ -14,7 +14,7 @@ Initialize a roster in one command with `ORCHERD init --name <team> --template <
 
 | Template | Seats Created | Best For |
 | --- | --- | --- |
-| `review-crew` | `super` (supervisor), `vicesuper` (reviewer), `planner` (planner), `zcode1..3` (workers) | Software engineering repositories with full-diff review gates and parallel worktree feature branches. |
+| `review-crew` | `super` (supervisor), `vicesuper` (reviewer), `planner` (planner), `worker1..3` (workers) | Software engineering repositories with full-diff review gates and parallel worktree feature branches. |
 | `studio-crew` | `director` (supervisor), `builder-a` & `builder-b` (workers), `gauntlet` (blind reviewer), `viewer-value` (reviewer) | Creative, media, or A/B implementation workflows where two builders produce intentional variants and blind reviewers grade them. |
 | `small` | `super` (supervisor), `w1..w3` (workers) | General parallel task execution without a separate reviewer seat. |
 

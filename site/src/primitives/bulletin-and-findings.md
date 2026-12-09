@@ -8,7 +8,7 @@ one seat, and the bulletin for the team.
 
 ```sh
 orcherd bulletin post --subject "Cart API landed" --body-file post.md
-orcherd bulletin post --to @vicesuper,@zcode2 --kind handoff --body-file handoff.md
+orcherd bulletin post --to @vicesuper,@worker2 --kind handoff --body-file handoff.md
 orcherd bulletin post --reply-to <post> --body-file reply.md
 orcherd bulletin list            # posts since this seat last read; --all, --peek, --archived
 orcherd bulletin archive --before 72h

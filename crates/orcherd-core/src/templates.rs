@@ -35,19 +35,19 @@ const REVIEW_CREW_SEATS: &[SeatTemplate] = &[
         standing_brief: "Architecture and task planner: research codebase seams and author task specs.",
     },
     SeatTemplate {
-        name: "zcode1",
+        name: "worker1",
         role: SeatRole::Worker,
         default_agent: "antigravity",
         standing_brief: "Builder seat 1: execute assigned tasks in isolated worktrees and report verification.",
     },
     SeatTemplate {
-        name: "zcode2",
+        name: "worker2",
         role: SeatRole::Worker,
         default_agent: "antigravity",
         standing_brief: "Builder seat 2: execute assigned tasks in isolated worktrees and report verification.",
     },
     SeatTemplate {
-        name: "zcode3",
+        name: "worker3",
         role: SeatRole::Worker,
         default_agent: "antigravity",
         standing_brief: "Builder seat 3: execute assigned tasks in isolated worktrees and report verification.",

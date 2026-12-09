@@ -188,7 +188,7 @@ fn land_enforces_verdict_and_gates_rebases_pushes_completes_and_replays_idempote
     // Record worker done + reviewer PASS verdict.
     let (code, _) = h.run_json(&[
         "--as",
-        "zcode1",
+        "worker1",
         "done",
         &task_id,
         "--result",
