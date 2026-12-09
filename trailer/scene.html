@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>orcherd trailer</title>
+<style>
+@font-face { font-family: "Fredoka"; src: url(fonts/fredoka.woff2) format("woff2"); font-weight: 300 700; font-display: block; }
+@font-face { font-family: "Silkscreen"; src: url(fonts/silkscreen-400.woff2) format("woff2"); font-weight: 400; font-display: block; }
+@font-face { font-family: "JetBrains Mono"; src: url(fonts/jetbrainsmono.woff2) format("woff2"); font-weight: 100 800; font-display: block; }
+:root {
+  --ink: #17142a; --ink2: #2c2548; --ink3: #0f0d1e; --line: #3a3260; --leg: #433a6b; --shadow: #09080f;
+  --cream: #f5f1e8; --mute: #a49dc4; --mutec: #6e6890; --mint: #7cf0b0; --mintd: #1f8a55; --err: #f2777a;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: #000; overflow: hidden; }
+#wrap { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; }
+#stage { position: absolute; inset: 0; overflow: hidden; background: var(--ink); color: var(--cream);
+  font-family: "Fredoka", sans-serif; -webkit-font-smoothing: antialiased; }
+.scene { position: absolute; inset: 0; display: none; }
+.abs { position: absolute; left: 0; top: 0; transform-origin: 50% 50%; }
+.dots { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48'%3E%3Crect x='22' y='22' width='4' height='4' fill='%23ffffff' fill-opacity='0.04'/%3E%3C/svg%3E"); }
+.creamb { background: var(--cream); color: var(--ink); }
+.big { font-weight: 600; letter-spacing: -0.02em; line-height: 1; white-space: nowrap; }
+.kick { font-family: "Silkscreen"; font-size: 24px; letter-spacing: 0.12em; color: var(--mute); text-transform: uppercase; white-space: nowrap; }
+.m { color: var(--mint); }
+img { display: block; user-select: none; }
+
+/* terminal panes */
+.pane { background: var(--ink3); border: 3px solid var(--line); border-radius: 18px; box-shadow: 0 10px 0 var(--shadow); overflow: hidden; transform-origin: 50% 50%; }
+.pane.focus { border-color: var(--mint); }
+.pane .hd { height: 58px; background: var(--ink2); border-bottom: 3px solid var(--line); display: flex; align-items: center; gap: 16px; padding: 0 22px;
+  font: 400 20px "Silkscreen"; letter-spacing: 0.1em; color: var(--mute); text-transform: lowercase; white-space: nowrap; }
+.pane .hd .nm { color: var(--cream); font-size: 24px; }
+.chip { margin-left: auto; padding: 5px 14px 4px; border-radius: 999px; border: 2px solid var(--mute); color: var(--mute); font: 400 18px "Silkscreen"; letter-spacing: 0.08em; }
+.chip.working { background: var(--mint); border-color: var(--mint); color: var(--ink); }
+.chip.blocked { background: var(--err); border-color: var(--err); color: var(--ink); }
+.pane .bd { position: absolute; left: 26px; right: 26px; top: 78px; bottom: 18px; overflow: hidden; }
+.lines { position: absolute; left: 0; right: 0; top: 0; font-family: "JetBrains Mono", monospace; font-weight: 500; line-height: 1.45; color: #e6e1f3;
+  white-space: pre-wrap; overflow-wrap: anywhere; }
+.ln { display: block; }
+.pr { color: var(--mint); font-weight: 700; }
+.dm { color: #8a83ad; }
+.er { color: var(--err); font-weight: 700; }
+.bl { color: var(--ink); background: var(--mint); font-weight: 600; }
+.cb { color: #fbf8ff; font-weight: 700; }
+.cur { display: inline-block; width: 0.6em; height: 1.1em; vertical-align: -0.2em; background: var(--cream); }
+
+/* the mess */
+.tab { width: 198px; height: 58px; border-radius: 14px 14px 0 0; background: var(--ink2); color: var(--mute); font: 500 22px "JetBrains Mono";
+  display: flex; align-items: center; justify-content: center; gap: 10px; border: 3px solid var(--line); border-bottom: none; }
+.tab.on { background: var(--cream); color: var(--ink); border-color: var(--cream); }
+.tab i { width: 10px; height: 10px; border-radius: 50%; background: var(--mute); display: inline-block; }
+.tab.on i { background: var(--ink); }
+.tab i.w { background: var(--err); }
+.key { padding: 14px 22px 12px; border-radius: 14px; background: var(--cream); color: var(--ink); font: 600 40px/1 "Fredoka"; box-shadow: 0 8px 0 #b9b1c9; white-space: nowrap; }
+.signin { border: 3px solid var(--mute); border-radius: 14px; padding: 26px 30px; margin-top: 14px; }
+
+/* seat cards */
+.card { width: 400px; padding: 26px 30px; background: var(--ink2); border: 3px solid var(--line); border-radius: 22px; box-shadow: 0 10px 0 var(--shadow); }
+.card .n { font: 600 56px/1 "Fredoka"; letter-spacing: -0.02em; }
+.card .r { margin-top: 12px; font: 400 20px "Silkscreen"; letter-spacing: 0.1em; color: var(--mute); text-transform: uppercase; }
+.card .a { margin-top: 14px; font: 500 22px "JetBrains Mono"; color: #d6d0ea; }
+.card .wt { margin-top: 12px; display: inline-block; padding: 6px 12px; border-radius: 8px; border: 2px dashed var(--leg); font: 500 19px "JetBrains Mono"; color: var(--mint); }
+.task { width: 640px; padding: 22px 26px; background: var(--cream); color: var(--ink); border-radius: 16px; box-shadow: 0 10px 0 var(--shadow); font: 500 22px/1.5 "JetBrains Mono"; white-space: pre; }
+.task b { font-weight: 700; }
+.stamp { padding: 10px 34px 14px; border: 10px solid var(--err); border-radius: 22px; color: var(--err); font: 700 150px/1 "Fredoka"; letter-spacing: -0.02em; white-space: nowrap; background: var(--ink3); }
+.pill { background: var(--ink); color: var(--cream); border-radius: 18px; padding: 24px 34px; font: 500 40px/1 "JetBrains Mono"; box-shadow: 0 10px 0 #cfc6b2; white-space: pre; }
+#dissolve { position: absolute; inset: 0; pointer-events: none; }
+#ctl { position: fixed; left: 0; right: 0; bottom: 0; height: 44px; background: #111; color: #ccc; display: flex; align-items: center; gap: 12px; padding: 0 12px; font: 13px system-ui; z-index: 9; }
+#ctl input[type=range] { flex: 1; }
+</style>
+</head>
+<body>
+<div id="wrap"><div id="stage"></div></div>
+<script>
+"use strict";
+const W = 1920, H = 1080, FPS = 60;
+// the scene is written in its own clock (0 - 34); the film plays 6.0 - 26.0 of it 10% slower (review round 2: more hold
+// on the features), so the film runs 36 s. tools/mix.py stretches the score over the same span by the same factor.
+const SLOW = 1.1, W0 = 6.0, W1 = 26.0, PAD = (W1 - W0) * (SLOW - 1);
+const toFilm = (s) => (s < W0 ? s : s < W1 ? W0 + (s - W0) * SLOW : s + PAD);
+const toScene = (f) => (f < W0 ? f : f < W0 + (W1 - W0) * SLOW ? W0 + (f - W0) / SLOW : f - PAD);
+const TOTAL = toFilm(34.0);
+const CAPTURE = new URLSearchParams(location.search).has("capture");
+const LOGO = "/assets/logo.svg";   // orcherd's own logo (build.mjs serves the repo root)
+const SITE = new URLSearchParams(location.search).get("site") || "orcherd.xyz";
+
+// ---------- maths ----------
+function bezier(x1, y1, x2, y2) {
+  const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx, cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+  const sx = (t) => ((ax * t + bx) * t + cx) * t, sy = (t) => ((ay * t + by) * t + cy) * t;
+  return (x) => { if (x <= 0) return 0; if (x >= 1) return 1; let lo = 0, hi = 1, t = x;
+    for (let i = 0; i < 30; i++) { if (sx(t) < x) lo = t; else hi = t; t = (lo + hi) / 2; } return sy(t); };
+}
+const E = { expoOut: bezier(0.16, 1, 0.3, 1), quintOut: bezier(0.22, 1, 0.36, 1), quartIO: bezier(0.76, 0, 0.24, 1), expoIn: bezier(0.7, 0, 0.84, 0) };
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const prog = (t, a, b) => clamp((t - a) / (b - a));
+const lerp = (a, b, u) => a + (b - a) * u;
+function spring(t, z = 0.55, w = 18) {
+  if (t <= 0) return 0;
+  const wd = w * Math.sqrt(1 - z * z);
+  return 1 - Math.exp(-z * w * t) * (Math.cos(wd * t) + (z * w / wd) * Math.sin(wd * t));
+}
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const shake = (t, t0, amp = 14, dur = 0.3) => { const u = prog(t, t0, t0 + dur); return u <= 0 || u >= 1 ? 0 : Math.sin(u * 40) * amp * (1 - u); };
+
+// ---------- dom ----------
+const stage = document.getElementById("stage");
+function el(tag, cls, parent, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; (parent || stage).appendChild(e); return e; }
+function put(e, o) {
+  const x = o.x ?? 0, y = o.y ?? 0, s = o.s ?? 1, sx = o.sx ?? s, sy = o.sy ?? s, r = o.r ?? 0;
+  e.style.transform = `translate(${x.toFixed(2)}px,${y.toFixed(2)}px) rotate(${r.toFixed(3)}deg) scale(${sx.toFixed(4)},${sy.toFixed(4)})`;
+  e.style.opacity = (o.o ?? 1).toFixed(3);
+}
+function wipe(e, t, t0, dur = 0.4) { const u = E.expoOut(prog(t, t0, t0 + dur)); e.style.clipPath = `inset(-20% ${((1 - u) * 100).toFixed(2)}% -20% 0)`; }
+
+// ---------- sound events (tools/mix.py reads these) ----------
+const SFX = [];
+const sfx = (t, type, o = {}) => SFX.push({ t: +toFilm(t).toFixed(4), type, ...o });
+
+// ---------- words: a word slams in at a, is cut at b ----------
+function words(parent, list, o = {}) {
+  // list: [a, b, html, extra?]; all share one position; the next word replaces the last on its beat
+  return list.map(([a, b, html, x]) => {
+    const e = el("div", "abs big", parent, html); e.style.fontSize = ((x && x.size) || o.size || 150) + "px";
+    if (o.color) e.style.color = o.color; e.style.transformOrigin = "0% 60%";
+    if (!(x && x.quiet)) sfx(a, "slam", { g: (x && x.g) || -8 });
+    return { e, a, b, x: (x && x.x) ?? o.x ?? 110, y: (x && x.y) ?? o.y ?? 400 };
+  });
+}
+function drawWords(ws, t) {
+  ws.forEach((w) => { const on = t >= w.a - 0.2 && t < w.b; if (!on) { w.e.style.opacity = 0; return; }
+    const u = spring(t - w.a + 0.2 * (w.a <= 0), 0.5, 22); put(w.e, { x: w.x, y: w.y + (1 - u) * 26, s: 1.08 - 0.08 * u, o: t >= w.a || w.a <= 0 ? 1 : 0 }); });
+}
+
+// ---------- terminal panes ----------
+function pane(parent, o) {
+  const root = el("div", "abs pane", parent); root.style.width = o.w + "px"; root.style.height = o.h + "px";
+  const hd = el("div", "hd", root, `<span class="nm">${o.name}</span><span>${o.sub || ""}</span>`);
+  const chip = el("span", "chip", hd, "idle");
+  const bd = el("div", "bd", root), lines = el("div", "lines", bd); lines.style.fontSize = (o.fs || 24) + "px";
+  return { root, chip, bd, lines, items: [], states: [[-99, "idle"]], o };
+}
+// queue a typed command, then its output lines; returns the time the last line prints
+function run(p, t0, cmd, out = [], o = {}) {
+  const cps = o.cps || 60, end = t0 + cmd.length / cps;
+  p.items.push({ t: t0, cmd, cps, end });
+  for (let i = 0; i < cmd.length; i += 2) sfx(t0 + i / cps, "key", { i });
+  sfx(end, "enter", {});
+  let t = end + (o.gap ?? 0.12);
+  out.forEach((html, i) => { p.items.push({ t, html }); if (i < 4) sfx(t, html.includes('class="er"') ? "buzz" : "print", {}); t += o.step ?? 0.04; });
+  return t;
+}
+function line(p, t, html, kind) { p.items.push({ t, html }); if (kind) sfx(t, kind, {}); }
+function state(p, t, s) { p.states.push([t, s]); }
+function buildPane(p) { p.items.forEach((it) => { it.e = el("span", "ln", p.lines); }); p.items.sort((a, b) => a.t - b.t); }
+function drawPane(p, t) {
+  let last = null;
+  p.items.forEach((it) => { if (t >= it.t) last = it; });
+  p.items.forEach((it) => {
+    if (t < it.t) { it.e.style.display = "none"; return; }
+    it.e.style.display = "block";
+    if (it.cmd != null) {
+      const n = Math.min(it.cmd.length, Math.floor((t - it.t) * it.cps + 1e-6));
+      const cur = it === last && (n < it.cmd.length || Math.floor(t * 2.5) % 2 === 0);
+      const key = n + (cur ? "|" : "");
+      if (it.k !== key) { it.k = key; it.e.innerHTML = `<span class="pr">$ </span>${esc(it.cmd.slice(0, n))}${cur ? '<span class="cur"></span>' : ""}`; }
+    } else if (it.k !== 1) { it.k = 1; it.e.innerHTML = it.html || "&nbsp;"; }
+  });
+  const prompt = p.prompt || (p.prompt = el("span", "ln", p.lines));
+  const idle = !last || (last.cmd == null && t >= last.t + 0.2);   // an empty prompt once the output has stopped
+  prompt.style.display = idle && !p.o.noPrompt ? "block" : "none";
+  if (idle) { const c = Math.floor(t * 2.5) % 2 === 0; const key = c ? "c" : "n"; if (p.pk !== key) { p.pk = key; prompt.innerHTML = `<span class="pr">$ </span>${c ? '<span class="cur"></span>' : ""}`; } }
+  const over = p.lines.offsetHeight - p.bd.clientHeight;
+  p.lines.style.transform = `translateY(${-Math.max(0, over)}px)`;
+  let s = "idle"; p.states.forEach(([a, v]) => { if (t >= a) s = v; });
+  if (p.chip.textContent !== s) { p.chip.textContent = s; p.chip.className = "chip " + s; }
+}
+
+// ---------- shared ----------
+const dissolve = el("canvas", "", stage); dissolve.id = "dissolve"; dissolve.width = W; dissolve.height = H; dissolve.style.zIndex = 50;
+const dctx = dissolve.getContext("2d");
+const BAYER = [0,32,8,40,2,34,10,42,48,16,56,24,50,18,58,26,12,44,4,36,14,46,6,38,60,28,52,20,62,30,54,22,3,35,11,43,1,33,9,41,51,19,59,27,49,17,57,25,15,47,7,39,13,45,5,37,63,31,55,23,61,29,53,21];
+function drawDissolve(p, color) {
+  dctx.clearRect(0, 0, W, H); if (p <= 0) return; dctx.fillStyle = color; const B = 24;
+  for (let j = 0; j < H / B; j++) for (let i = 0; i < W / B; i++) {
+    const th = ((BAYER[(j % 8) * 8 + (i % 8)] + 0.5) / 64) * 0.65 + (i / (W / B)) * 0.35;
+    if (p >= th) dctx.fillRect(i * B, j * B, B, B);
+  }
+}
+const scenes = [];
+function scene(a, b, cls) { const root = el("div", "scene " + (cls || ""), stage); const s = { a, b, root, render: () => {} }; scenes.push(s); return s; }
+const T = "task-7240…";   // a real-format id (task-7240abbe44c5), shown cut so the beat reads at a glance
+// the doorbell (store.rs), its middle cut: "[Orcherd] You have 1 unread item(s) (latest: <kind> <ref>). Run: orcherd inbox, then follow its Next line"
+const BELL = `<span class="bl">[Orcherd] You have 1 unread item(s) … Run: orcherd inbox</span>`;
+const bellSVG = `<svg width="84" height="92" viewBox="0 0 21 23" shape-rendering="crispEdges"><path fill="#7cf0b0" d="M9 0h3v2h2v1h2v2h1v6h1v4h2v3H1v-3h2v-4h1V5h1V3h2V2h2z"/><path fill="#7cf0b0" d="M8 19h5v2h-1v1H9v-1H8z"/><path fill="#17142a" d="M7 6h2v6H7z"/></svg>`;
+
+// =====================================================================================
+// A. the mess (0 - 6)
+// =====================================================================================
+{
+  const S = scene(0, 6.0, "dots"), root = S.root;
+  const kick = el("div", "abs kick", root, "before orcherd"); put(kick, { x: 116, y: 330 });
+  const ws = words(root, [
+    [0.0, 1.0, "5 agents.", { quiet: 1 }], [1.0, 2.0, "1 of you."], [2.0, 2.5, "alt-tab."], [2.5, 3.0, "paste."],
+    [3.0, 3.5, "alt-tab."], [3.5, 4.0, "paste."], [4.0, 6.0, "still waiting<br>on a sign-in.", { size: 104 }],
+  ], { x: 110, y: 390, size: 150 });
+  const TABS = ["claude", "codex", "opencode", "agy", "claude 2"];
+  const tabs = TABS.map((n, i) => { const e = el("div", "abs tab", root, `<i${i === 3 ? ' class="w"' : ""}></i>${n}`); put(e, { x: 790 + i * 204, y: 212 }); return e; });
+  const box = el("div", "abs pane", root); box.style.cssText += "width:1020px;height:600px;border-radius:0 18px 18px 18px";
+  put(box, { x: 790, y: 268 });
+  const B = (html) => { const d = el("div", "lines", box, html); d.style.cssText += "position:absolute;left:34px;right:34px;top:36px;font-size:33px"; return d; };
+  const bodies = [
+    B(`<span class="dm">✓ refactored export.rs</span>\n<span class="dm">✓ 14 tests pass</span>\n\nWant me to open a PR?\n\n<span class="pr">›</span> <span class="paste"></span>`),
+    B(`Here's the plan for the other agent.\nCopy it over when you're ready.\n\n<span class="dm">1. add --json to export\n2. keep the CSV path\n3. one test per format</span>\n\n<span class="pr">›</span> `),
+    B(`Which branch should I work on?\n\n<span class="dm">main has uncommitted changes from\nanother session.</span>\n\n<span class="pr">›</span> `),
+    B(`<div class="signin"><span class="cb">Sign in to continue</span>\n<span class="dm">Open the link in your browser,\nthen come back here.</span></div>\n<span class="dm">idle for</span> <span class="er idle">58:12</span>`),
+    B(`I reviewed my own change.\n\nLooks great to me. <span class="pr">LGTM ✓</span>\n\n<span class="pr">›</span> <span class="paste"></span>`),
+  ];
+  const pastes = [...box.querySelectorAll(".paste")], idleT = box.querySelector(".idle");
+  const key = el("div", "abs key", root); key.style.zIndex = 20;
+  // which tab is up: on the beat, then every half beat; agy (the sign-in) from 4.0
+  const FLIP = [[0, 0], [0.5, 1], [1.0, 2], [1.5, 4], [2.0, 1], [2.5, 0], [3.0, 2], [3.25, 1], [3.5, 4], [3.75, 0], [4.0, 3]];
+  const KEYS = [[0.5, "⌘ tab"], [1.0, "⌘ tab"], [1.5, "⌘ tab"], [2.0, "⌘ tab"], [2.5, "⌘ V"], [3.0, "⌘ tab"], [3.25, "⌘ tab"], [3.5, "⌘ V"], [3.75, "⌘ tab"], [4.0, "⌘ tab"]];
+  KEYS.forEach(([t, k]) => sfx(t, k === "⌘ V" ? "paste" : "switch", {}));
+  sfx(4.25, "tick", {}); sfx(4.75, "tick", {}); sfx(5.25, "tick", {}); sfx(5.5, "riser", { len: 0.5 });
+  S.render = (t) => {
+    drawWords(ws, t);
+    let cur = 0; FLIP.forEach(([a, i]) => { if (t >= a) cur = i; });
+    tabs.forEach((e, i) => { e.classList.toggle("on", i === cur); });
+    bodies.forEach((b, i) => { b.style.display = i === cur ? "block" : "none"; });
+    pastes[0].innerHTML = t >= 2.5 ? '<span class="cb">(pasted 48 lines from codex)</span>' : "";
+    pastes[1].innerHTML = t >= 3.5 ? '<span class="cb">(pasted 12 lines from opencode)</span>' : "";
+    const secs = 58 * 60 + 12 + Math.floor(Math.pow(prog(t, 4.0, 5.6), 1.6) * (4 * 60 + 2));
+    const hh = Math.floor(secs / 3600), mm = Math.floor((secs % 3600) / 60), ss = secs % 60;
+    idleT.textContent = (hh ? hh + ":" + String(mm).padStart(2, "0") : mm) + ":" + String(ss).padStart(2, "0");
+    let kk = null; KEYS.forEach(([a, k]) => { if (t >= a && t < a + 0.42) kk = [a, k]; });
+    if (kk) { key.textContent = kk[1]; const u = spring(t - kk[0], 0.5, 24); put(key, { x: 1640, y: 140, s: 0.6 + 0.4 * u, r: -6, o: 1 }); } else key.style.opacity = 0;
+    put(box, { x: 790 + shake(t, 4.0, 6, 0.25), y: 268 });
+  };
+}
+
+// =====================================================================================
+// B. title (6 - 8), on cream
+// =====================================================================================
+{
+  const S = scene(6.0, 8.0, "creamb"), root = S.root;
+  const logo = el("img", "abs", root); logo.src = LOGO; logo.style.width = "300px";
+  const word = el("div", "abs big", root, "orcherd"); word.style.cssText += "font-size:250px;color:var(--ink)";
+  const tag = el("div", "abs big", root, 'your coding agents, run as a <span style="color:var(--mintd)">team</span>.'); tag.style.cssText += "font-size:60px;color:var(--mutec);font-weight:500";
+  sfx(6.0, "slam", { g: 0 }); sfx(6.12, "whoosh", {}); sfx(6.5, "swish", {});
+  S.render = (t) => {
+    const u = spring(t - 6.0, 0.5, 20);
+    put(logo, { x: 300, y: 330, s: 1.25 - 0.25 * u, r: (1 - u) * -10 });
+    put(word, { x: 650, y: 340 }); wipe(word, t, 6.12, 0.45);
+    put(tag, { x: 662, y: 640 }); wipe(tag, t, 6.5, 0.5);
+  };
+}
+
+// =====================================================================================
+// C. orcherd init, then the team (8 - 12)
+// =====================================================================================
+{
+  const S = scene(8.0, 12.0, "dots"), root = S.root;
+  const p = pane(root, { name: "super", sub: "supervisor · claude", w: 1700, h: 760, fs: 25 });
+  run(p, 8.05, 'orcherd init --name app --goal "Ship the export command"', ['Team: app', 'Goal: Ship the export command'], { cps: 110, step: 0.05 });
+  run(p, 8.85, "orcherd spawn --seat worker1 --agent antigravity --worktree new-child", ['Seat <span class="cb">`worker1`</span> (worker)'], { cps: 120, gap: 0.08 });
+  state(p, 8.0, "working"); state(p, 9.6, "idle"); buildPane(p);
+
+  // the team: seat cards pop on the beat (9.75 super, 10.25 workers, 10.75 reviewer), the task drops at 11.25
+  const card = (n, r, a, wt) => el("div", "abs card", root, `<div class="n">${n}</div>${r ? `<div class="r">${r}</div>` : ""}<div class="a">agent=${a}</div>${wt ? '<div class="wt">--worktree new-child</div>' : ""}`);
+  // the reviewer's seat and role are one word, so its card shows the role label once
+  const C = [
+    { e: card("super", "supervisor", "claude"), x: 760, y: 90, t: 9.75 },
+    { e: card("worker1", "worker", "antigravity", 1), x: 110, y: 470, t: 10.25 },
+    { e: card("worker2", "worker", "antigravity", 1), x: 540, y: 470, t: 10.33 },
+    { e: card("worker3", "worker", "antigravity", 1), x: 970, y: 470, t: 10.41 },
+    { e: card('<span class="m">reviewer</span>', "", "claude"), x: 1410, y: 470, t: 10.75 },
+  ];
+  C.forEach((c, i) => sfx(c.t, "pop", { n: i }));
+  const wires = el("div", "abs", root, `<svg width="1920" height="1080" style="display:block">${C.slice(1).map((c) =>
+    `<path d="M960 330 V 400 H ${c.x + 200} V 470" fill="none" stroke="#433a6b" stroke-width="4" stroke-dasharray="10 10"/>`).join("")}</svg>`);
+  const task = el("div", "abs task", root, `<b>Task ${T}</b> [P2] [assigned]\n<b>Add export --json</b>\nAssignee: worker1 | Reviewer: reviewer`);
+  task.style.zIndex = 5; sfx(11.25, "whoosh", { len: 0.3 }); sfx(11.5, "card", {});
+  const ws = words(root, [[9.75, 10.25, "a supervisor.", { quiet: 1 }], [10.25, 10.75, "workers, own worktrees.", { quiet: 1 }],
+    [10.75, 11.25, 'a <span class="m">separate</span> reviewer.', { quiet: 1 }], [11.25, 12.0, "one board.", { quiet: 1 }]], { x: 110, y: 860, size: 110 });
+  S.render = (t) => {
+    const out1 = E.expoIn(prog(t, 9.58, 9.75));
+    put(p.root, { x: 110, y: 160 - out1 * 1100 }); drawPane(p, t);
+    C.forEach((c) => { const u = spring(t - c.t, 0.55, 18); put(c.e, { x: c.x, y: c.y + (1 - u) * 60, s: 0.85 + 0.15 * u, o: t >= c.t ? 1 : 0 }); });
+    wires.style.opacity = t >= 10.25 ? 1 : 0;
+    const tu = E.quintOut(prog(t, 11.25, 11.55));
+    put(task, { x: lerp(1300, 900, tu), y: lerp(140, 820, tu), r: lerp(-8, -2, tu), o: t >= 11.25 ? 1 : 0 });
+    drawWords(ws, t);
+  };
+}
+
+// =====================================================================================
+// D+E. nobody polls (12 - 16.5), review (16.5 - 22): two panes, worker1 and reviewer
+// =====================================================================================
+{
+  const S = scene(12.0, 22.0, "dots"), root = S.root;
+  const z = pane(root, { name: "worker1", sub: "worker · antigravity", w: 880, h: 680, fs: 22 });
+  const v = pane(root, { name: "reviewer", sub: "claude", w: 880, h: 680, fs: 22 });
+  // worker1 works, reports, goes idle
+  state(z, 12.0, "working");
+  run(z, 12.1, "cargo test", ['running 14 tests', 'test result: <span class="pr">ok</span>. 14 passed; 0 failed'], { cps: 40, step: 0.25 });
+  run(z, 13.4, "orcherd done --result-file report.md", [`Task ${T} settled -> [review]`], { cps: 60 });
+  state(z, 14.3, "idle");
+  // the doorbell: only now that worker1's turn is over does reviewer's bell ring
+  line(v, 14.75, BELL, "bell");
+  state(v, 15.0, "working");
+  run(v, 15.25, "orcherd inbox", ['Inbox (1 item(s)):', '<span class="cb">Subject: Review requested: Add export --json</span>', 'export --json added; 14 tests pass'], { cps: 50, step: 0.08 });
+  state(v, 16.2, "idle");
+  // review: the builder tries to pass its own task
+  state(z, 16.5, "working");
+  run(z, 16.55, `orcherd verdict ${T} --verdict pass --body-file lgtm.md`, ['<span class="er">orcherd error:</span> <span class="er">reviewer blindness invariant violated: seat \'worker1\' cannot both build and review the same task</span>'], { cps: 75, gap: 0.18 });
+  state(z, 18.3, "idle");
+  state(v, 18.3, "working");
+  run(v, 18.35, `orcherd verdict ${T} --verdict fix --body-file review.md`, [`Verdict recorded for ${T} -> [in_progress]`], { cps: 100 });
+  state(v, 19.3, "idle");
+  line(z, 19.4, BELL, "bell");
+  state(z, 19.6, "working");
+  run(z, 19.65, "orcherd inbox", ['<span class="cb">Subject: Verdict FIX (round 1): Add export --json</span>', 'Missing test for empty export.'], { cps: 70, step: 0.08 });
+  run(z, 20.35, "orcherd done --result-file report.md", [`Task ${T} settled -> [review]`], { cps: 110 });
+  state(z, 20.85, "idle");
+  line(v, 20.9, BELL, "bell");
+  state(v, 21.0, "working");
+  run(v, 21.05, `orcherd verdict ${T} --verdict pass --body-file review.md`, [`Verdict recorded for ${T} -> <span class="pr">[completed]</span>`], { cps: 140, gap: 0.08 });
+  sfx(21.5, "success", {});
+  state(v, 21.75, "idle");
+  buildPane(z); buildPane(v);
+  const bell = el("div", "abs", root, bellSVG); bell.style.zIndex = 8; bell.style.transformOrigin = "50% 0%";
+  const bell2 = el("div", "abs", root, bellSVG); bell2.style.zIndex = 8; bell2.style.transformOrigin = "50% 0%";
+  const stamp = el("div", "abs stamp", root, "nice try."); stamp.style.zIndex = 9; sfx(17.75, "stamp", {});
+  const ws = words(root, [
+    [12.0, 14.75, "nobody polls.", { quiet: 1 }], [14.75, 16.5, 'one <span class="m">doorbell</span>, between turns.'],
+    [16.5, 18.3, "the builder reviews itself?", { quiet: 1 }], [18.3, 21.5, "fix.", { g: -4 }], [21.5, 22.0, '<span class="m">pass.</span>', { g: -2 }],
+  ], { x: 60, y: 96, size: 120 });
+  S.render = (t) => {
+    // focus: who is acting
+    const zf = (t < 14.6) || (t >= 16.5 && t < 18.3) || (t >= 19.4 && t < 20.9);
+    z.root.classList.toggle("focus", zf); v.root.classList.toggle("focus", !zf);
+    put(z.root, { x: 60 + shake(t, 17.62, 16, 0.32), y: 330, o: zf ? 1 : 0.55 });
+    put(v.root, { x: 980, y: 330, o: zf ? 0.55 : 1 });
+    drawPane(z, t); drawPane(v, t);
+    const ring = (b, t0, x) => { const u = prog(t, t0 - 0.3, t0 + 0.7); if (u <= 0 || u >= 1) { b.style.opacity = 0; return; }
+      const dn = spring(t - (t0 - 0.3), 0.5, 20), sw = t > t0 ? Math.sin((t - t0) * 30) * 22 * Math.exp(-(t - t0) * 5) : 0;
+      put(b, { x, y: 236 - (1 - dn) * 120, r: sw, o: 1 }); };
+    // one bell on screen at a time: reviewer at 14.75 and 20.9, worker1 at 19.4
+    if (t < 17) ring(bell, 14.75, 1760); else ring(bell, 20.9, 1760);
+    ring(bell2, 19.4, 840);
+    const su = spring(t - 17.75, 0.45, 26);
+    put(stamp, { x: 170, y: 420, s: 1.6 - 0.6 * su, r: -8, o: t >= 17.75 && t < 18.3 ? 1 : 0 });
+    drawWords(ws, t);
+  };
+}
+
+// =====================================================================================
+// F. land (22 - 26.25)
+// =====================================================================================
+{
+  const S = scene(22.0, 26.25, "dots"), root = S.root;
+  const p = pane(root, { name: "super", sub: "supervisor · claude", w: 1700, h: 440, fs: 26 });
+  state(p, 22.0, "working");
+  run(p, 22.1, `orcherd land ${T} --sha d4fd05c`, [
+    `<span class="cb">Landed ${T} -> main</span>`, '  <span class="pr">[PASS]</span> `cargo test` (41.3s)'], { cps: 60, gap: 0.35, step: 0.1 });
+  state(p, 23.5, "idle");
+  // the mess's stuck sign-in, paid off: a seat blocked on a dialog is escalated to the supervisor
+  // (subject from orcherd-core/src/apply/daemon.rs, doorbell from store.rs; the dialog detail is hc's and is left out)
+  line(p, 24.5, BELL, "bell");
+  state(p, 24.7, "working");
+  run(p, 24.75, "orcherd inbox", ['Inbox (1 item(s)):', '<span class="cb">Subject: Seat \'worker2\' is blocked (blocked)</span>'], { cps: 60, step: 0.1 });
+  state(p, 25.6, "idle"); buildPane(p);
+  const H0 = [0, 1, 2, 3], GX = (i) => 300 + i * 420, GY = 900;
+  const graph = el("div", "abs", root, `<svg width="1920" height="1080" style="display:block">
+    <path d="M${GX(0)} ${GY} H ${GX(2)}" stroke="#a49dc4" stroke-width="8"/>
+    <path id="ff" d="M${GX(2)} ${GY} H ${GX(3)}" stroke="#7cf0b0" stroke-width="8" stroke-dasharray="18 14"/>
+    ${H0.map((h, i) => `<circle cx="${GX(i)}" cy="${GY}" r="26" fill="${i === 3 ? "#7cf0b0" : "#2c2548"}" stroke="${i === 3 ? "#7cf0b0" : "#a49dc4"}" stroke-width="8"/>`).join("")}
+  </svg>`);
+  const ff = graph.querySelector("#ff");
+  const br = el("div", "abs", root, "worker1"); br.style.cssText += "font:500 26px 'JetBrains Mono';color:var(--ink);background:var(--mint);padding:8px 16px;border-radius:10px";
+  const mainTag = el("div", "abs", root, "main"); mainTag.style.cssText += "font:700 30px 'JetBrains Mono';color:var(--ink);background:var(--cream);padding:10px 20px;border-radius:12px;box-shadow:0 6px 0 var(--shadow)";
+  sfx(23.6, "whoosh", { len: 0.3 }); sfx(23.85, "land", {}); sfx(25.6, "riser", { len: 0.4 });
+  const ws = words(root, [[22.0, 23.85, "land it.", { quiet: 1 }], [23.85, 24.5, 'main <span class="m">fast-forwards.</span>', { quiet: 1 }], [24.5, 26.25, 'stuck on a sign-in? <span class="m">escalated.</span>', { g: -6 }]], { x: 110, y: 90, size: 120 });
+  S.render = (t) => {
+    // the CRT collapse into the crash (26.0 - 26.25)
+    const c1 = E.quartIO(prog(t, 26.0, 26.13)), c2 = E.quartIO(prog(t, 26.1, 26.25));
+    root.style.transformOrigin = "50% 50%";
+    root.style.transform = `scale(${(1 - 0.995 * c2).toFixed(4)},${(1 - 0.996 * c1).toFixed(4)})`;
+    put(p.root, { x: 110, y: 240 }); drawPane(p, t);
+    const u = spring(t - 23.6, 0.55, 16);
+    put(mainTag, { x: lerp(GX(2), GX(3), u) - 52, y: GY - 120 });
+    put(br, { x: GX(3) - 60, y: GY - 190 + (t < 23.6 ? 0 : -8 * spring(t - 23.6, 0.5, 20)) });
+    ff.setAttribute("stroke-dasharray", t >= 23.75 ? "none" : "18 14");
+    drawWords(ws, t);
+  };
+}
+
+// =====================================================================================
+// G. crash: it's all in SQLite (26.25 - 30)
+// =====================================================================================
+{
+  const S = scene(26.25, 30.0, ""), root = S.root; root.style.background = "var(--ink3)";
+  const ws = words(root, [[26.5, 27.25, "crash.", { size: 220 }], [27.25, 28.1, "it's all in SQLite.", { size: 150 }]], { x: 110, y: 400 });
+  const db = el("div", "abs", root, "store.sqlite3"); db.style.cssText += "font:500 40px 'JetBrains Mono';color:var(--mint);border:3px dashed var(--leg);padding:12px 22px;border-radius:12px";
+  const p = pane(root, { name: "super", sub: "supervisor · claude (restarted)", w: 1700, h: 640, fs: 24 });
+  run(p, 28.15, "orcherd status", ['Team: app', 'Seats (5):',
+    '  - super [supervisor] agent=claude',
+    '  - worker1 [worker] agent=antigravity',
+    '  - <span class="cb">worker2</span> [worker] agent=antigravity',
+    '  - worker3 [worker] agent=antigravity',
+    '  - reviewer [reviewer] agent=claude',
+    'Tasks (2) | Active Dispatches (1) | Pending Gates (0)',
+    `  - ${T} [P2] <span class="pr">[completed]</span> Add export --json`,
+    '  - <span class="cb">task-3f1c… [P2] [in_progress] Add import --dry-run</span>'], { cps: 55, step: 0.04 });
+  state(p, 28.1, "working"); state(p, 28.95, "idle"); buildPane(p);
+  const ws2 = words(root, [[28.9, 30.0, 'the team carries <span class="m">on.</span>', { size: 110 }]], { x: 110, y: 70 });
+  sfx(28.1, "boot", {});
+  S.render = (t) => {
+    drawWords(ws, t); drawWords(ws2, t);
+    put(db, { x: 116, y: 600, o: t >= 27.4 && t < 28.1 ? 1 : 0, s: 0.9 + 0.1 * spring(t - 27.4, 0.5, 20) });
+    const pu = spring(t - 28.1, 0.6, 20);
+    put(p.root, { x: 110, y: 290 + (1 - pu) * 80, o: t >= 28.1 ? 1 : 0 }); drawPane(p, t);
+  };
+}
+
+// =====================================================================================
+// H. end card (30 - 34), on cream, on the final chord
+// =====================================================================================
+{
+  const S = scene(30.0, 34.0, "creamb"), root = S.root;
+  const logo = el("img", "abs", root); logo.src = LOGO; logo.style.width = "300px";
+  const word = el("div", "abs big", root, "orcherd"); word.style.cssText += "font-size:200px;color:var(--ink)";
+  const tag = el("div", "abs big", root, 'your coding agents, run as a <span style="color:var(--mintd)">team</span>.'); tag.style.cssText += "font-size:50px;color:var(--mutec);font-weight:500";
+  const pill = el("div", "abs pill", root, '<span style="color:var(--mint)">$</span> brew install carteakey/tap/orcherd');
+  const links = el("div", "abs big", root, `${SITE}<span style="color:var(--mutec)">  ·  </span>github.com/carteakey/orcherd`); links.style.cssText += "font-size:46px;color:var(--ink);font-weight:500";
+  sfx(30.0, "slam", { g: 0 }); sfx(30.02, "shimmer", { len: 3.6 });
+  S.render = (t) => {
+    const u = spring(t - 30.0, 0.55, 20);
+    put(logo, { x: 200, y: 240, s: 1.2 - 0.2 * u, r: (1 - u) * -8 });
+    put(word, { x: 560, y: 220 }); wipe(word, t, 30.05, 0.45);
+    put(tag, { x: 570, y: 450 }); wipe(tag, t, 30.3, 0.5);
+    const pu = E.quintOut(prog(t, 30.55, 30.95)); put(pill, { x: 200, y: 640 + (1 - pu) * 24, o: pu });
+    put(links, { x: 204, y: 850, o: E.quintOut(prog(t, 30.8, 31.1)) });
+  };
+}
+
+// ---------- seek ----------
+function render(t) {
+  stage.style.background = t >= 26.0 && t < 26.25 ? "#0f0d1e" : "";
+  for (const s of scenes) { const on = t >= s.a && t < s.b; s.root.style.display = on ? "block" : "none"; if (on) s.render(t); }
+  if (t >= 5.75 && t < 6.0) drawDissolve(prog(t, 5.75, 6.0), "#f5f1e8");
+  else if (t >= 29.75 && t < 30.0) drawDissolve(prog(t, 29.75, 30.0), "#f5f1e8");
+  else drawDissolve(0);
+}
+sfx(26.0, "crt", {}); sfx(26.0, "tapestop", { len: 1.0 });
+SFX.sort((a, b) => a.t - b.t);
+window.__TOTAL_DURATION__ = TOTAL; window.__FPS__ = FPS; window.__SFX__ = SFX;
+window.__seek = (t) => render(toScene(t));
+window.__ready = Promise.all([document.fonts.ready, ...[...document.images].map((i) => i.decode().catch(() => {}))]).then(() => render(0));
+
+// ---------- live preview ----------
+const wrapEl = document.getElementById("wrap");
+function fit() { const s = CAPTURE ? 1 : Math.min(innerWidth / W, (innerHeight - 44) / H); wrapEl.style.transform = `scale(${s})`; }
+addEventListener("resize", fit); fit();
+if (!CAPTURE) {
+  const q = new URLSearchParams(location.search);
+  const ctl = el("div", "", document.body); ctl.id = "ctl";
+  ctl.innerHTML = `<button id="pp">play</button><input id="sc" type="range" min="0" max="${TOTAL}" step="0.0166" value="0"><span id="tc">0.00</span>`;
+  const audio = new Audio(q.get("audio") || "build/mix.wav"); let playing = false;
+  const sc = document.getElementById("sc"), tc = document.getElementById("tc"), pp = document.getElementById("pp");
+  let t = parseFloat(q.get("t") || "0"); sc.value = t;
+  const show = () => { render(toScene(t)); sc.value = t; tc.textContent = t.toFixed(2); };
+  pp.onclick = () => { playing = !playing; pp.textContent = playing ? "pause" : "play"; if (playing) { audio.currentTime = t; audio.play().catch(() => {}); } else audio.pause(); };
+  sc.oninput = () => { t = parseFloat(sc.value); audio.currentTime = t; show(); };
+  let last = performance.now();
+  (function loop(now) { if (playing) { t = audio.readyState >= 2 && !audio.paused ? audio.currentTime : t + (now - last) / 1000; if (t >= TOTAL) { playing = false; pp.textContent = "play"; t = TOTAL; } } last = now; show(); requestAnimationFrame(loop); })(last);
+}
+</script>
+</body>
+</html>

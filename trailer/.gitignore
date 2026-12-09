@@ -1,0 +1,4 @@
+build/
+node_modules/
+# the score take: kept on disk, out of git until the ElevenLabs plan terms are confirmed (README)
+music/*.flac
