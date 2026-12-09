@@ -1,6 +1,6 @@
 # Summary
 
-[orcherd](index.md)
+[Introduction](index.md)
 [Quickstart](quickstart.md)
 
 # Primitives
