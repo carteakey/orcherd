@@ -26,13 +26,13 @@ carry the story, the terminals are proof.
 - **Less technical text** (review round 2). Lines are trimmed, never reworded: trailing fields go
   (`(unblocked: [])`, `(escalated=false, …)`, the land receipt's SHA and bulletin, status's `address=`/`unread=`),
   inbox headers (`--- [seq n] inb-… ---`) are dropped, ids are cut with an ellipsis (`task-7240…`), and the doorbell's
-  middle is elided (`[Orcherd] You have 1 unread item(s) … Run: orcherd inbox`). No SHA labels under the commit dots.
+  middle is elided and its tail (`, then follow its Next line`) dropped (`[Orcherd] You have 1 unread item(s) … Run: orcherd inbox`). No SHA labels under the commit dots.
 - **The mess (0–6 s) is not orcherd.** Its agent chatter is generic, written for the film, and imitates no
   harness's UI. Tab labels are the harness names orcherd supports.
 - No invented features: nothing on screen claims more than the README and SPEC do.
-- Seats are `super`, `worker1`–`worker3` and `vicesuper`, created with `orcherd init` (no template: `Seats (0)`) then
+- Seats are `super`, `worker1`–`worker3` and `reviewer`, created with `orcherd init` (no template: `Seats (0)`) then
   `orcherd spawn --seat <name> --role <role> --agent <agent>` (workers `--agent antigravity --worktree new-child`).
-  The film no longer uses any template's default names. Captured in a scratch store on 2026-12-09.
+  The film no longer uses any template's default names; the reviewer seat is `reviewer` (orcherd PR #44 renamed review-crew's `vicesuper`), so its card and pane header show the role once. Captured in a scratch store on 2026-12-09.
 - Say *reviewer* or *separate reviewer*, not *blind reviewer*: two seats can run the same model. The refusal keeps
   the literal "reviewer blindness invariant" because that is the error text.
 
@@ -80,9 +80,9 @@ carry the story, the terminals are proof.
 | 5.75–6.0 | dissolve to cream | |
 | 6.0–8.0 | **Title** on the drop: the logo slams, `orcherd` wipes in, *your coding agents, run as a team.* | logo slam |
 | 8.0–9.75 | **`orcherd init`** then `orcherd spawn --seat worker1 …` typed into `super`; their real receipts, trimmed | typing |
-| 9.75–12.0 | **The team.** Seat cards pop on the beat: super; worker1–3 (`--worktree new-child`); vicesuper. Words: *a supervisor. / workers, own worktrees. / a separate reviewer. / one board.* The task card (the real `task create` receipt) drops in | cards pop |
-| 12.0–16.5 | **Nobody polls.** worker1 (working) runs `cargo test`, `orcherd done`, goes idle; only then the bell drops on vicesuper and the real doorbell line lands (14.75); vicesuper reads `orcherd inbox`. Words: *nobody polls. / one doorbell, between turns.* | the doorbell |
-| 16.5–22.0 | **Separate review.** worker1 tries `orcherd verdict … --verdict pass` on its own task: the real refusal (17.6), the pane shakes, a stamp: *nice try.* vicesuper: `--verdict fix` (*fix.*); worker1's doorbell, inbox (`Verdict FIX (round 1)`), `done`; vicesuper's doorbell, `--verdict pass` (*pass.* at 21.5) | the stamp |
+| 9.75–12.0 | **The team.** Seat cards pop on the beat: super; worker1–3 (`--worktree new-child`); reviewer. Words: *a supervisor. / workers, own worktrees. / a separate reviewer. / one board.* The task card (the real `task create` receipt) drops in | cards pop |
+| 12.0–16.5 | **Nobody polls.** worker1 (working) runs `cargo test`, `orcherd done`, goes idle; only then the bell drops on reviewer and the real doorbell line lands (14.75); reviewer reads `orcherd inbox`. Words: *nobody polls. / one doorbell, between turns.* | the doorbell |
+| 16.5–22.0 | **Separate review.** worker1 tries `orcherd verdict … --verdict pass` on its own task: the real refusal (17.6), the pane shakes, a stamp: *nice try.* reviewer: `--verdict fix` (*fix.*); worker1's doorbell, inbox (`Verdict FIX (round 1)`), `done`; reviewer's doorbell, `--verdict pass` (*pass.* at 21.5) | the stamp |
 | 22.0–26.0 | **Land.** `orcherd land … --sha d4fd05c`, `Landed task-7240… -> main` and the `[PASS]` gate; the git graph: `main` slides onto the new commit (23.6). Words: *land it. / main fast-forwards.* Then the payoff for the mess's stuck sign-in: a doorbell and `orcherd inbox` shows `Subject: Seat 'worker2' is blocked (blocked)` (worker2 runs antigravity, the `agy` tab); *stuck on a sign-in? escalated.* | the main tag slides |
 | 26.0–26.25 | CRT collapse to black; the score tape-stops | |
 | 26.25–29.75 | **Crash.** *crash.* / *it's all in SQLite.* (`store.sqlite3`); `orcherd status` in a restarted supervisor pane: the roster and board intact, a second task in progress; *the team carries on.* | the status block |

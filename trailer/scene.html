@@ -268,18 +268,19 @@ const bellSVG = `<svg width="84" height="92" viewBox="0 0 21 23" shape-rendering
   state(p, 8.0, "working"); state(p, 9.6, "idle"); buildPane(p);
 
   // the team: seat cards pop on the beat (9.75 super, 10.25 workers, 10.75 reviewer), the task drops at 11.25
-  const card = (n, r, a, wt) => el("div", "abs card", root, `<div class="n">${n}</div><div class="r">${r}</div><div class="a">agent=${a}</div>${wt ? '<div class="wt">--worktree new-child</div>' : ""}`);
+  const card = (n, r, a, wt) => el("div", "abs card", root, `<div class="n">${n}</div>${r ? `<div class="r">${r}</div>` : ""}<div class="a">agent=${a}</div>${wt ? '<div class="wt">--worktree new-child</div>' : ""}`);
+  // the reviewer's seat and role are one word, so its card shows the role label once
   const C = [
     { e: card("super", "supervisor", "claude"), x: 760, y: 90, t: 9.75 },
     { e: card("worker1", "worker", "antigravity", 1), x: 110, y: 470, t: 10.25 },
     { e: card("worker2", "worker", "antigravity", 1), x: 540, y: 470, t: 10.33 },
     { e: card("worker3", "worker", "antigravity", 1), x: 970, y: 470, t: 10.41 },
-    { e: card('<span class="m">vicesuper</span>', "reviewer", "claude"), x: 1410, y: 470, t: 10.75 },
+    { e: card('<span class="m">reviewer</span>', "", "claude"), x: 1410, y: 470, t: 10.75 },
   ];
   C.forEach((c, i) => sfx(c.t, "pop", { n: i }));
   const wires = el("div", "abs", root, `<svg width="1920" height="1080" style="display:block">${C.slice(1).map((c) =>
     `<path d="M960 330 V 400 H ${c.x + 200} V 470" fill="none" stroke="#433a6b" stroke-width="4" stroke-dasharray="10 10"/>`).join("")}</svg>`);
-  const task = el("div", "abs task", root, `<b>Task ${T}</b> [P2] [assigned]\n<b>Add export --json</b>\nAssignee: worker1 | Reviewer: vicesuper`);
+  const task = el("div", "abs task", root, `<b>Task ${T}</b> [P2] [assigned]\n<b>Add export --json</b>\nAssignee: worker1 | Reviewer: reviewer`);
   task.style.zIndex = 5; sfx(11.25, "whoosh", { len: 0.3 }); sfx(11.5, "card", {});
   const ws = words(root, [[9.75, 10.25, "a supervisor.", { quiet: 1 }], [10.25, 10.75, "workers, own worktrees.", { quiet: 1 }],
     [10.75, 11.25, 'a <span class="m">separate</span> reviewer.', { quiet: 1 }], [11.25, 12.0, "one board.", { quiet: 1 }]], { x: 110, y: 860, size: 110 });
@@ -295,18 +296,18 @@ const bellSVG = `<svg width="84" height="92" viewBox="0 0 21 23" shape-rendering
 }
 
 // =====================================================================================
-// D+E. nobody polls (12 - 16.5), review (16.5 - 22): two panes, worker1 and vicesuper
+// D+E. nobody polls (12 - 16.5), review (16.5 - 22): two panes, worker1 and reviewer
 // =====================================================================================
 {
   const S = scene(12.0, 22.0, "dots"), root = S.root;
   const z = pane(root, { name: "worker1", sub: "worker · antigravity", w: 880, h: 680, fs: 22 });
-  const v = pane(root, { name: "vicesuper", sub: "reviewer · claude", w: 880, h: 680, fs: 22 });
+  const v = pane(root, { name: "reviewer", sub: "claude", w: 880, h: 680, fs: 22 });
   // worker1 works, reports, goes idle
   state(z, 12.0, "working");
   run(z, 12.1, "cargo test", ['running 14 tests', 'test result: <span class="pr">ok</span>. 14 passed; 0 failed'], { cps: 40, step: 0.25 });
   run(z, 13.4, "orcherd done --result-file report.md", [`Task ${T} settled -> [review]`], { cps: 60 });
   state(z, 14.3, "idle");
-  // the doorbell: only now that worker1's turn is over does vicesuper's bell ring
+  // the doorbell: only now that worker1's turn is over does reviewer's bell ring
   line(v, 14.75, BELL, "bell");
   state(v, 15.0, "working");
   run(v, 15.25, "orcherd inbox", ['Inbox (1 item(s)):', '<span class="cb">Subject: Review requested: Add export --json</span>', 'export --json added; 14 tests pass'], { cps: 50, step: 0.08 });
@@ -346,7 +347,7 @@ const bellSVG = `<svg width="84" height="92" viewBox="0 0 21 23" shape-rendering
     const ring = (b, t0, x) => { const u = prog(t, t0 - 0.3, t0 + 0.7); if (u <= 0 || u >= 1) { b.style.opacity = 0; return; }
       const dn = spring(t - (t0 - 0.3), 0.5, 20), sw = t > t0 ? Math.sin((t - t0) * 30) * 22 * Math.exp(-(t - t0) * 5) : 0;
       put(b, { x, y: 236 - (1 - dn) * 120, r: sw, o: 1 }); };
-    // one bell on screen at a time: vicesuper at 14.75 and 20.9, worker1 at 19.4
+    // one bell on screen at a time: reviewer at 14.75 and 20.9, worker1 at 19.4
     if (t < 17) ring(bell, 14.75, 1760); else ring(bell, 20.9, 1760);
     ring(bell2, 19.4, 840);
     const su = spring(t - 17.75, 0.45, 26);
@@ -409,7 +410,7 @@ const bellSVG = `<svg width="84" height="92" viewBox="0 0 21 23" shape-rendering
     '  - worker1 [worker] agent=antigravity',
     '  - <span class="cb">worker2</span> [worker] agent=antigravity',
     '  - worker3 [worker] agent=antigravity',
-    '  - vicesuper [reviewer] agent=claude',
+    '  - reviewer [reviewer] agent=claude',
     'Tasks (2) | Active Dispatches (1) | Pending Gates (0)',
     `  - ${T} [P2] <span class="pr">[completed]</span> Add export --json`,
     '  - <span class="cb">task-3f1c… [P2] [in_progress] Add import --dry-run</span>'], { cps: 55, step: 0.04 });
