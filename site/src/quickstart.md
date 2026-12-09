@@ -2,7 +2,20 @@
 
 ## Install
 
-You need [herdr-core](https://herdr.dev/) (`hc`) on your `PATH`: orcherd starts every agent in an `hc` terminal.
+You need [herdr-core](https://github.com/herdrdev/herdr-core) (`hc`, Apache-2.0, Linux and macOS) on your `PATH`: orcherd starts every agent in an `hc` terminal.
+
+```sh
+# just the core: installs herdr-core and `hc`, no UI
+curl -fsSL https://releases.herdr.dev/core/install.sh | sh
+
+# or the full Herdr app, which also installs herdr-core if you don't have it
+# (needed for the `orcherd mod install` team board)
+curl -fsSL https://releases.herdr.dev/app/install.sh | sh
+
+hc ls   # check that it runs
+```
+
+Then install orcherd:
 
 ```sh
 brew install carteakey/tap/orcherd   # macOS or Linux

@@ -10,7 +10,7 @@ A seat holds:
   doorbells but isn't part of `@workers` broadcasts)
 - **agent** (`claude`, `codex`, `antigravity`, `zcode`, `opencode`) and optional `model`, `account`, `effort`
 - **worktree** it works in
-- **address**: the herdr-core terminal it runs in, such as `t4`, `m1/t7` on another machine, or none
+- **address**: the herdr-core terminal it runs in, such as `t4`, `mac-mini/t7` on another machine, or none
 
 ## Starting and reusing seats
 
@@ -43,7 +43,7 @@ orcherd seat read <seat> --lines 40        # bounded screen read, no attaching
 orcherd seat brief <seat> --brief-file rubric.md   # standing brief, resent on fresh starts
 orcherd seat stop <seat>                   # stop its terminal and settle its dispatch
 orcherd seat rebind <seat> --terminal t9   # point it at a terminal you started yourself
-orcherd seat register <name> --on m2 --terminal t3 # a remote peer that receives doorbells
+orcherd seat register <name> --on gpu-box --terminal t3 # a remote peer that receives doorbells
 orcherd seat remove <seat>                 # needs human approval (a gate)
 ```
 
