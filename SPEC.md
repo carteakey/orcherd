@@ -21,7 +21,7 @@ It combines two battle-tested halves (detailed in [`docs/ORIGIN-AND-LESSONS.md`]
    - **Persistent named seats & warm session reuse**: Keep role-aware seats (`super`/`director`, `reviewer`/`gauntlet`, `planner`, `builder-a`, `builder-b`, `worker1..3`) warm across tasks so OAuth-authenticated CLIs (Antigravity, Claude, ZCode, Codex) stay signed in all day and retain role memory.
    - **Claimable Task Board with DAG `deps` & Blind Reviewer Gates**: Tasks support `--deps`, GitHub issue links, and automatic `reviewer_seat` routing (`reviewer_seat != assignee_seat`), plus the `AUTHORIZED: push` landing discipline.
    - **Shared Threaded Bulletin, Durable Findings & Audit Log**: All stored in a single WAL SQLite database (`<state_dir>/orcherd/store.sqlite3`) opened directly in-process by local CLI calls.
-   - **First-Class Cross-Machine Fleet Support**: Spawn and coordinate seats across remote machines (`m1`, `m2`, `fx505`, `yeti-cachy`) over `herdr-core` (`hc machine add` + `terminal.run { on }`) and an auto-managed SSH unix-socket control tunnel.
+   - **First-Class Cross-Machine Fleet Support**: Spawn and coordinate seats across remote machines (for example `mac-mini` and `gpu-box`) over `herdr-core` (`hc machine add` + `terminal.run { on }`) and an auto-managed SSH unix-socket control tunnel.
 
 ---
 
@@ -35,8 +35,8 @@ flowchart TB
         Wrk1["Worker Seat (builder-a / worker1)\naddress: t3 · worktree: ../repo-wt/builder-a"]
     end
 
-    subgraph RemoteCore["Remote Host (m1 / fx505 via hc machine add)"]
-        Wrk2["Remote Seat (m1-worker)\naddress: m1/t7 · ENV: ORCHERD_REMOTE_SOCKET"]
+    subgraph RemoteCore["Remote Host (mac-mini via hc machine add)"]
+        Wrk2["Remote Seat (mac-mini-worker)\naddress: mac-mini/t7 · ENV: ORCHERD_REMOTE_SOCKET"]
     end
 
     subgraph Orcherd["Orcherd Standalone Workspace"]
@@ -54,7 +54,7 @@ flowchart TB
     end
 
     Sup & Rev & Wrk1 -->|"in-process SQLite"| CLI
-    Wrk2 -->|"SSH -R unix socket tunnel\n(remote/m1.sock)"| Daemon
+    Wrk2 -->|"SSH -R unix socket tunnel\n(remote/mac-mini.sock)"| Daemon
     Daemon --> CLI
     CLI -->|"atomic transaction:\nrecord + inbox + receipt + audit"| DB
     Daemon <-->|"watches data_version &\nundelivered inbox rows"| DB
@@ -126,7 +126,7 @@ To avoid both Herding v1's brittle pane bindings and Orca's hourly OAuth sign-ou
    - Holds a mutable `Address`:
      ```rust
      pub enum Address {
-         Core { machine: Option<String>, terminal: String }, // None => "t4", Some("m1") => "m1/t7"
+         Core { machine: Option<String>, terminal: String }, // None => "t4", Some("mac-mini") => "mac-mini/t7"
          Herdr1Pane { pane: String },                        // pull-only compatibility fallback
          None,
      }
@@ -195,8 +195,8 @@ CREATE TABLE seats (
     account             TEXT,
     effort              TEXT,
     address_kind        TEXT NOT NULL DEFAULT 'none', -- 'core', 'herdr1', 'none'
-    address_machine     TEXT,                       -- NULL for local core, else hc machine name ('m1')
-    address_terminal    TEXT,                       -- 't4' locally or 'm1/t7' remotely
+    address_machine     TEXT,                       -- NULL for local core, else hc machine name ('mac-mini')
+    address_terminal    TEXT,                       -- 't4' locally or 'mac-mini/t7' remotely
     worktree_path       TEXT,
     branch              TEXT,
     keep_open           INTEGER NOT NULL DEFAULT 1,
@@ -412,33 +412,33 @@ The daemon connects to `herdr-core` (`orcherd_hc::Core`) and subscribes to `even
 
 ## 6. First-Class Cross-Machine Fleet Architecture
 
-`orcherd` spans machines (`yeti-cachy`, `m1`, `m2`, `fx505`) by pairing `herdr-core`'s native multi-machine terminal bus with an automatic per-host reverse SSH socket tunnel:
+`orcherd` spans machines (for example `gpu-box` and `mac-mini`) by pairing `herdr-core`'s native multi-machine terminal bus with an automatic per-host reverse SSH socket tunnel:
 
 ```mermaid
 sequenceDiagram
     participant Sup as Supervisor (Local Host)
     participant Daemon as orcherd daemon (Local Host)
     participant HC as herdr-core (Local Host)
-    participant RemoteHC as herdr-core (m1)
-    participant Worker as Remote Seat (m1/t7)
+    participant RemoteHC as herdr-core (mac-mini)
+    participant Worker as Remote Seat (mac-mini/t7)
 
-    Sup->>Daemon: orcherd spawn --seat m1-zcode --on m1 --spec-file brief.md
-    Daemon->>Daemon: Bind ~/.local/state/orcherd/remote/m1.sock & ensure ssh -R tunnel to m1
-    Daemon->>HC: terminal.run { on: "m1", env: { ORCHERD_REMOTE_SOCKET, ORCHERD_SEAT }, labels }
+    Sup->>Daemon: orcherd spawn --seat mac-mini-zcode --on mac-mini --spec-file brief.md
+    Daemon->>Daemon: Bind ~/.local/state/orcherd/remote/mac-mini.sock & ensure ssh -R tunnel to mac-mini
+    Daemon->>HC: terminal.run { on: "mac-mini", env: { ORCHERD_REMOTE_SOCKET, ORCHERD_SEAT }, labels }
     HC->>RemoteHC: SSH multiplexed terminal start (t7)
-    RemoteHC-->>HC: Terminal m1/t7 live + OSC 7501 status events
-    HC-->>Daemon: Event: m1/t7 StatusState::Idle
-    Daemon->>HC: terminal.send { terminal: "m1/t7", if: "idle", text: "[Orcherd] You have 1 unread item..." }
+    RemoteHC-->>HC: Terminal mac-mini/t7 live + OSC 7501 status events
+    HC-->>Daemon: Event: mac-mini/t7 StatusState::Idle
+    Daemon->>HC: terminal.send { terminal: "mac-mini/t7", if: "idle", text: "[Orcherd] You have 1 unread item..." }
     HC->>RemoteHC: Type doorbell into t7
-    Worker->>Daemon: orcherd inbox (over forwarded unix socket -> local remote/m1.sock)
+    Worker->>Daemon: orcherd inbox (over forwarded unix socket -> local remote/mac-mini.sock)
     Daemon-->>Worker: Unread task brief JSON / Markdown
     Worker->>Daemon: orcherd done --result-file report.md (over forwarded unix socket)
     Daemon->>HC: terminal.send { terminal: "t1" (Supervisor), if: "idle", text: "[Orcherd] You have 1 unread item..." }
 ```
 
 1. **Outbound Control & Doorbells (Zero Extra Daemons on Remote Hosts)**:
-   - Once a machine is added to `herdr-core` (`hc machine add m1 <lan-ip>`), the local `herdr-core` addresses its terminals as `m1/t7`.
-   - Spike 1 and Spike B confirmed that `Run.env`, `Run.labels`, `events.subscribe`, `terminal.send { if: "idle" }`, `Sent` receipts, and dialog refusal all work transparently across `m1/t7`.
+   - Once a machine is added to `herdr-core` (`hc machine add mac-mini <lan-ip>`), the local `herdr-core` addresses its terminals as `mac-mini/t7`.
+   - Spike 1 and Spike B confirmed that `Run.env`, `Run.labels`, `events.subscribe`, `terminal.send { if: "idle" }`, `Sent` receipts, and dialog refusal all work transparently across `mac-mini/t7`.
 2. **Inbound Store Requests (Per-Machine Forwarded Unix Socket)**:
    - The SQLite store has a **single authority**: the supervisor's machine.
    - For each remote machine `<M>`, `orcherd daemon` binds a dedicated local Unix socket `<state_dir>/orcherd/remote/<M>.sock` (mode `0600`) and spawns/supervises:

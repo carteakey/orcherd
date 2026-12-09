@@ -25,12 +25,12 @@ When orcherd creates a `new-child` or `new-top-level` worktree it:
 
 ## Other machines
 
-Seats can run on any machine herdr-core knows (`hc machine add m1 <host>`), while the store stays
+Seats can run on any machine herdr-core knows (`hc machine add mac-mini <host>`), while the store stays
 on yours:
 
 ```sh
-orcherd tunnel m1
-orcherd spawn --seat m1-builder --on m1 --worktree new-child --spec-file brief.md
+orcherd tunnel mac-mini
+orcherd spawn --seat mac-mini-builder --on mac-mini --worktree new-child --spec-file brief.md
 ```
 
 The daemon restarts a dropped tunnel and reports a machine that stays down.

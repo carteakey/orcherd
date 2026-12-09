@@ -16,10 +16,10 @@ Both commands write `inbox` rows in the same SQLite transaction for every recipi
 To let a second director or peer agent on another machine (connected over `orcherd tunnel`) receive doorbells back from this team without spawning a new terminal:
 
 ```text
-ORCHERD seat register m2-director --on m2 --terminal $HC_TERMINAL_ID [--agent claude]
+ORCHERD seat register gpu-box-director --on gpu-box --terminal $HC_TERMINAL_ID [--agent claude]
 ```
 
-This idempotently registers `m2-director` with role `peer` (excluded from `@workers`/`@reviewers` broadcasts) bound to `m2/<terminal>`. Direct `ORCHERD send --to m2-director ...` delivers an idle-gated doorbell back to that terminal, and the peer can run `ORCHERD inbox` over the tunnel to read its mail.
+This idempotently registers `gpu-box-director` with role `peer` (excluded from `@workers`/`@reviewers` broadcasts) bound to `gpu-box/<terminal>`. Direct `ORCHERD send --to gpu-box-director ...` delivers an idle-gated doorbell back to that terminal, and the peer can run `ORCHERD inbox` over the tunnel to read its mail.
 
 ### Live bulletin reads & archiving
 

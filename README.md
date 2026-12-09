@@ -41,8 +41,23 @@ orcherd skills install               # one time: adds the orcherd skill for your
 can't write there itself, so this one step is yours. The skill is a small pointer: the full guide
 comes from `orcherd skills get`, so it always matches the binary you have installed.
 
-You also need [herdr-core](https://herdr.dev/) (`hc`): orcherd starts each agent in an `hc` terminal.
-There are also [prebuilt binaries](https://github.com/carteakey/orcherd/releases/latest), or build it
+You also need [herdr-core](https://github.com/herdrdev/herdr-core) (`hc`, Apache-2.0, Linux and macOS):
+orcherd starts each agent in an `hc` terminal. Install just the core:
+
+```sh
+curl -fsSL https://releases.herdr.dev/core/install.sh | sh   # installs herdr-core and `hc`, no UI
+```
+
+Or install the [Herdr app](https://herdr.dev/), which also installs herdr-core if you don't have it
+(you need the app for the `orcherd mod install` team board):
+
+```sh
+curl -fsSL https://releases.herdr.dev/app/install.sh | sh
+```
+
+Check it with `hc ls`.
+
+Without Homebrew, orcherd has [prebuilt binaries](https://github.com/carteakey/orcherd/releases/latest), or build it
 with `cargo install --path crates/orcherd-cli`.
 
 Then, in your repo, open your agent and ask:
