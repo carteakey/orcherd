@@ -1,10 +1,33 @@
 # Changelog
 
-## Unreleased
+## v0.3.0 (2026-12-09)
+
+Fixes for the three bugs a new team hits first, an agent-first getting started, and CI.
+
+Store schema: unchanged (v8). A v0.2.x binary and a v0.3.0 binary can share a store.
+
+### Fixes
+
+- Spawning seats in parallel no longer fails with `database is locked`. Every mutation now takes the
+  store's write lock up front and waits for it, instead of failing when two writers collide (#28).
+- `orcherd spawn --seat <reviewer> --task <task>` restarts a task's reviewer without creating a
+  duplicate review task. If the task is in review, it re-sends the review request; before that, it
+  refuses and explains that `done` wakes the reviewer (#43).
+- `orcherd seat rebind` detects the agent running in the new terminal and records it, so the daemon
+  wakes the seat again when the agent changed. `--agent <name>` sets it explicitly (#30).
+
+### Changes
 
 - The `review-crew` template's seats have plainer names: the builders are `worker1`, `worker2` and
   `worker3` (were `zcode1-3`, which read as ZCode seats though they default to Antigravity), and the
   reviewer is `reviewer` (was `vicesuper`). Existing teams keep their seat names.
+- Getting started is agent-first: install, run `orcherd skills install` once, then ask your agent to
+  run a team. The Homebrew caveats now mention `orcherd skills install`, since a formula can't write
+  to `~/.claude` or `~/.agents`. The step-by-step commands stay in the quickstart.
+- Antigravity and ZCode seats are marked experimental; Claude Code and Codex are recommended.
+- The README and quickstart list herdr-core as a prerequisite, with its install command.
+- Docs live at <https://orcherd.xyz>.
+- CI runs clippy and the tests on every pull request and push to `main`.
 
 ## v0.2.1 (2026-12-08)
 
