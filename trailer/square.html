@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>orcherd trailer: square frame</title>
+<!-- The 1080x1080 cut's frame: the master is scaled to 1080x608 and laid over the transparent band at y 236 (build.mjs --extras). -->
+<style>
+@font-face { font-family: "Fredoka"; src: url(fonts/fredoka.woff2) format("woff2"); font-weight: 300 700; font-display: block; }
+@font-face { font-family: "JetBrains Mono"; src: url(fonts/jetbrainsmono.woff2) format("woff2"); font-weight: 100 800; font-display: block; }
+html, body { margin: 0; width: 1080px; height: 1080px; background: transparent; overflow: hidden; }
+.band { position: absolute; left: 0; width: 1080px; background: #17142a; color: #f5f1e8; display: flex; align-items: center; gap: 26px; padding: 0 64px; box-sizing: border-box; }
+.top { top: 0; height: 236px; }
+.bot { top: 844px; height: 236px; font: 500 34px "JetBrains Mono"; }
+.top img { width: 120px; }
+.top b { font: 600 104px/1 "Fredoka"; letter-spacing: -0.02em; }
+.m { color: #7cf0b0; }
+</style>
+</head>
+<body>
+<div class="band top"><img src="/assets/logo.svg" alt=""><b>orcherd</b></div>
+<div class="band bot"><span><span class="m">$</span> brew install carteakey/tap/orcherd</span></div>
+<script>window.__ready = Promise.all([document.fonts.ready, ...[...document.images].map((i) => i.decode().catch(() => {}))]);</script>
+</body>
+</html>
