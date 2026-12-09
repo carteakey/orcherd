@@ -269,10 +269,13 @@ fn exec_team_op(conn: &Connection, team_id: &str, actor: &Actor, now: &str, op: 
             let updated = resolve_dispatch(conn, team_id, &disp.dispatch_id)?;
             Ok(OpOutcome::simple(team_id, Some(updated.dispatch_id.clone()), ReceiptData::Dispatch(Box::new(updated))))
         }
-        Op::SeatRebind { seat, address } => {
+        Op::SeatRebind { seat, address, agent } => {
             let s = resolve_seat(conn, team_id, &seat)?;
             let (addr_kind, addr_machine, addr_term) = address.to_db_columns();
             conn.execute("UPDATE seats SET address_kind = ?1, address_machine = ?2, address_terminal = ?3, updated_at = ?4 WHERE team_id = ?5 AND seat_id = ?6", params![addr_kind, addr_machine, addr_term, now, team_id, s.seat_id])?;
+            if let Some(agent) = agent.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
+                conn.execute("UPDATE seats SET agent = ?1 WHERE team_id = ?2 AND seat_id = ?3", params![agent, team_id, s.seat_id])?;
+            }
             conn.execute("UPDATE dispatches SET machine = ?1, terminal_address = ?2, updated_at = ?3 WHERE team_id = ?4 AND seat_id = ?5 AND state IN ('starting', 'ready', 'working')", params![addr_machine, addr_term, now, team_id, s.seat_id])?;
             let updated = resolve_seat(conn, team_id, &s.seat_id)?;
             Ok(OpOutcome::simple(team_id, Some(updated.seat_id.clone()), ReceiptData::Seat(Box::new(updated))))

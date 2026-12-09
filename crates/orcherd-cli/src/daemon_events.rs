@@ -172,3 +172,12 @@ pub(crate) fn seat_agent_in_front(record: &Terminal, seat: &Seat) -> bool {
         orcherd_hc::reply::agent_in_front(record, &seat.agent)
     }
 }
+
+/// The agent to record for `seat` when it is rebound to `record`'s terminal: the agent running
+/// there, if one is identified and it isn't the seat's own (#30). `None` keeps the seat's agent.
+pub(crate) fn rebind_agent_for(record: &Terminal, seat: &Seat) -> Option<String> {
+    if seat_agent_in_front(record, seat) {
+        return None;
+    }
+    orcherd_hc::identity::agent_name(record)
+}

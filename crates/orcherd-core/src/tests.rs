@@ -918,6 +918,7 @@ fn a_stuck_doorbell_escalates_to_the_supervisor_once_and_stays_undelivered() {
         .apply(
             &human(),
             RequestEnvelope::new(Op::SeatRebind {
+                agent: None,
                 seat: "worker1".to_string(),
                 address: Address::Core {
                     machine: None,

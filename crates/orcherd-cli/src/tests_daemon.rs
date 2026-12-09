@@ -348,6 +348,7 @@ fn seat_stop_and_release_validate_before_killing_and_kill_exact_resolved_termina
         .apply(
             &human,
             RequestEnvelope::new(Op::SeatRebind {
+                agent: None,
                 seat: "w1".to_owned(),
                 address: Address::Core {
                     machine: Some("m1".to_owned()),
@@ -527,6 +528,7 @@ fn daemon_skips_stopped_and_dead_idle_seats_without_ringing_or_escalating() {
         .apply(
             &human,
             RequestEnvelope::new(Op::SeatRebind {
+                agent: None,
                 seat: "w2".to_owned(),
                 address: Address::Core {
                     machine: None,
@@ -718,4 +720,89 @@ fn send_output_names_resolved_team_and_daemon_rings_registered_peer() {
     .unwrap();
     assert!(delivered);
     assert_eq!(sent_terms, vec!["m2/t7".to_owned()]);
+}
+
+#[test]
+fn a_seat_rebound_to_another_agents_terminal_is_rung_after_rebind_records_that_agent() {
+    // #30: `init --template small` records `super` as claude; the user rebinds it to a terminal
+    // running antigravity. The daemon only rings a seat whose own agent is in front.
+    let mut store = Store::open_in_memory().unwrap();
+    let human = Actor::Human { terminal: None };
+    let team_id = store
+        .apply(
+            &human,
+            RequestEnvelope::new(Op::Init {
+                name: "rebind".to_owned(),
+                template: Some(TemplateKind::Small),
+                goal: None,
+                workspace_root: "/tmp/rebind".to_owned(),
+                bootstrap_symlinks: vec![],
+                bootstrap_copies: vec![],
+            }),
+        )
+        .unwrap()
+        .team_id;
+    let rebind = |store: &mut Store, agent: Option<String>| {
+        store
+            .apply(
+                &human,
+                RequestEnvelope::new(Op::SeatRebind {
+                    seat: "super".to_owned(),
+                    address: Address::Core { machine: None, terminal: "t29".to_owned() },
+                    agent,
+                })
+                .with_team(&team_id),
+            )
+            .unwrap()
+    };
+    rebind(&mut store, None);
+    spawn_seat(&mut store, &team_id, "w1", "t2j");
+    store
+        .apply(
+            &Actor::Seat { team_id: Some(team_id.clone()), seat_name: "w1".to_owned(), terminal: Some("t2j".to_owned()) },
+            RequestEnvelope::new(Op::Done {
+                task_id: None,
+                result: "w1 finished".to_owned(),
+                branch: None,
+                commit_sha: None,
+                outcome: orcherd_core::DoneOutcome::Succeeded,
+                force: true,
+            })
+            .with_team(&team_id),
+        )
+        .unwrap();
+
+    let super_term = make_terminal("t29", Some("antigravity"), StatusState::Idle);
+    let tmp = TempDir::new().unwrap();
+    let ring = |store: &mut Store| {
+        ring_seat_if_no_daemon_with(
+            store,
+            tmp.path(),
+            &team_id,
+            "super",
+            || Some(vec![super_term.clone()]),
+            |_| Ok(Sent { started: Some(true), status: None, turn: 1 }),
+        )
+        .unwrap()
+    };
+    assert!(!ring(&mut store), "a claude seat isn't rung while antigravity is in front");
+
+    let ReceiptData::Seat(seat) = store
+        .apply(&human, RequestEnvelope::new(Op::SeatShow { seat: "super".to_owned() }).with_team(&team_id))
+        .unwrap()
+        .data
+    else {
+        panic!("expected Seat");
+    };
+    assert_eq!(seat.agent, "claude");
+    let detected = crate::daemon_events::rebind_agent_for(&super_term, &seat);
+    assert_eq!(detected.as_deref(), Some("antigravity"));
+    let claude_term = make_terminal("t29", Some("claude"), StatusState::Idle);
+    assert_eq!(crate::daemon_events::rebind_agent_for(&claude_term, &seat), None, "matching agent keeps the seat's");
+
+    let ReceiptData::Seat(rebound) = rebind(&mut store, detected).data else {
+        panic!("expected Seat");
+    };
+    assert_eq!(rebound.agent, "antigravity");
+    assert!(ring(&mut store), "after rebind records antigravity, the supervisor is rung");
 }
