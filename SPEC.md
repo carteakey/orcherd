@@ -18,7 +18,7 @@ It combines two battle-tested halves (detailed in [`docs/ORIGIN-AND-LESSONS.md`]
    - **Turn-ending reactive push wakes (`done`, `ask`, `reply`, `verdict`, `escalation`)**: Agents never poll or run cron sweeps. Workers end their turn after `done` or `ask`; `orcherd daemon` watches `herdr-core`'s `events.subscribe` stream and rings idle seats with a 1-line doorbell via `terminal.send { if: "idle" }`.
    - **File-first, idempotent CLI (`--spec-file`, `--body-file`, `--result-file`)**: Eliminates shell quoting and PTY paste truncation. Every mutation is keyed by `(team_id, caller_id, request_id)` in `mutation_receipts` and returns a JSON receipt with `failed_stage` and a conditional `next` hint.
 2. **From Herding Teams (`herdr-team` & `herdr-supervisor`)**:
-   - **Persistent named seats & warm session reuse**: Keep role-aware seats (`super`/`director`, `vicesuper`/`gauntlet`, `planner`, `builder-a`, `builder-b`, `worker1..3`) warm across tasks so OAuth-authenticated CLIs (Antigravity, Claude, ZCode, Codex) stay signed in all day and retain role memory.
+   - **Persistent named seats & warm session reuse**: Keep role-aware seats (`super`/`director`, `reviewer`/`gauntlet`, `planner`, `builder-a`, `builder-b`, `worker1..3`) warm across tasks so OAuth-authenticated CLIs (Antigravity, Claude, ZCode, Codex) stay signed in all day and retain role memory.
    - **Claimable Task Board with DAG `deps` & Blind Reviewer Gates**: Tasks support `--deps`, GitHub issue links, and automatic `reviewer_seat` routing (`reviewer_seat != assignee_seat`), plus the `AUTHORIZED: push` landing discipline.
    - **Shared Threaded Bulletin, Durable Findings & Audit Log**: All stored in a single WAL SQLite database (`<state_dir>/orcherd/store.sqlite3`) opened directly in-process by local CLI calls.
    - **First-Class Cross-Machine Fleet Support**: Spawn and coordinate seats across remote machines (`m1`, `m2`, `fx505`, `yeti-cachy`) over `herdr-core` (`hc machine add` + `terminal.run { on }`) and an auto-managed SSH unix-socket control tunnel.
@@ -31,7 +31,7 @@ It combines two battle-tested halves (detailed in [`docs/ORIGIN-AND-LESSONS.md`]
 flowchart TB
     subgraph LocalCore["Local Host: herdr-core (hc)"]
         Sup["Supervisor Seat (super / director)\naddress: t1 · ENV: ORCHERD_SEAT=super"]
-        Rev["Reviewer Seat (vicesuper / gauntlet)\naddress: t2 · ENV: ORCHERD_SEAT=vicesuper"]
+        Rev["Reviewer Seat (reviewer / gauntlet)\naddress: t2 · ENV: ORCHERD_SEAT=reviewer"]
         Wrk1["Worker Seat (builder-a / worker1)\naddress: t3 · worktree: ../repo-wt/builder-a"]
     end
 
@@ -121,7 +121,7 @@ deny = []
 To avoid both Herding v1's brittle pane bindings and Orca's hourly OAuth sign-out problem on fresh processes, `orcherd` separates **Seat** from **Dispatch**:
 
 1. **Seat (`seat_id`, `name`, `role`)**:
-   - A durable member on the roster (`super`, `vicesuper`, `planner`, `worker1`, `director`, `builder-a`, `gauntlet`).
+   - A durable member on the roster (`super`, `reviewer`, `planner`, `worker1`, `director`, `builder-a`, `gauntlet`).
    - Holds `role` (`supervisor`, `reviewer`, `planner`, `worker`), `agent` (`claude`, `zcode`, `codex`, `opencode`, `antigravity`), `model`, `account`, `effort`, `worktree_path`, `keep_open` (default `true`), and `resume_session`.
    - Holds a mutable `Address`:
      ```rust
@@ -144,7 +144,7 @@ To avoid both Herding v1's brittle pane bindings and Orca's hourly OAuth sign-ou
 
 ### 3.3 Tasks, DAGs, and Enforced Blind Review (`tasks`)
 - Tasks declare prerequisite task IDs in `deps` (JSON array). When a task completes inside `apply(Op::Done)`, any `pending` task whose `deps` are now all `completed` transitions atomically to `ready`.
-- Tasks may specify `reviewer_seat` (e.g. `vicesuper` or `gauntlet`).
+- Tasks may specify `reviewer_seat` (e.g. `reviewer` or `gauntlet`).
 - **Reviewer Blindness Invariant**: `apply()` rejects any task assignment where `reviewer_seat == assignee_seat`, and rejects `Op::Verdict` from the seat that built the task.
 - When `assignee_seat` calls `orcherd done --result-file ...`:
   - If `reviewer_seat` is `None`, the task moves to `completed` (or `review` if team policy requires supervisor diff check) and wakes the `supervisor`.

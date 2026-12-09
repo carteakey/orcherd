@@ -23,7 +23,7 @@ const REVIEW_CREW_SEATS: &[SeatTemplate] = &[
         standing_brief: "Team supervisor: decompose work, dispatch workers, verify diffs, and authorize landings.",
     },
     SeatTemplate {
-        name: "vicesuper",
+        name: "reviewer",
         role: SeatRole::Reviewer,
         default_agent: "claude",
         standing_brief: "Dedicated blind diff reviewer: inspect worker completions against spec and standards.",

@@ -48,7 +48,7 @@ fn task_in_review(store: &mut Store) -> Task {
                 priority: TaskPriority::default(),
                 deps: vec![],
                 assign: Some("worker1".to_string()),
-                reviewer: Some("vicesuper".to_string()),
+                reviewer: Some("reviewer".to_string()),
                 issue_ref: None,
                 parent_id: None,
                 placement: None,
@@ -92,7 +92,7 @@ fn hand_in(store: &mut Store, task_id: &str) {
 fn verdict(store: &mut Store, task_id: &str, verdict: VerdictKind) -> Task {
     let r = store
         .apply(
-            &seat("vicesuper"),
+            &seat("reviewer"),
             RequestEnvelope::new(Op::Verdict { task_id: task_id.to_string(), verdict, body: "notes".to_string() }),
         )
         .unwrap();
@@ -151,22 +151,22 @@ fn reopening_a_task_keeps_its_review_round_so_the_third_fix_escalates() {
 #[test]
 fn a_standing_brief_is_sent_now_and_again_on_every_fresh_launch() {
     let (_dir, mut store, team_id) = team();
-    let brief = |text: &str| RequestEnvelope::new(Op::SeatBrief { seat: "vicesuper".to_string(), brief: text.to_string() });
+    let brief = |text: &str| RequestEnvelope::new(Op::SeatBrief { seat: "reviewer".to_string(), brief: text.to_string() });
     assert!(matches!(store.apply(&seat("worker1"), brief("x")).unwrap_err(), Error::PermissionDenied(_)));
 
     let r = store.apply(&seat("super"), brief("Grade blind against the rubric in RUBRIC.md.")).unwrap();
     let ReceiptData::Seat(s) = r.data else { panic!("expected a seat") };
     assert_eq!(s.standing_brief.as_deref(), Some("Grade blind against the rubric in RUBRIC.md."));
-    let first = unread(&store, &team_id, "vicesuper");
+    let first = unread(&store, &team_id, "reviewer");
     assert!(first.iter().any(|i| i.kind == InboxKind::Notice && i.body.contains("RUBRIC.md")));
 
     // Read it, then start the seat in a fresh terminal: the brief comes again.
-    store.apply(&seat("vicesuper"), RequestEnvelope::new(Op::InboxRead { peek: false, seat: None, limit: None })).unwrap();
+    store.apply(&seat("reviewer"), RequestEnvelope::new(Op::InboxRead { peek: false, seat: None, limit: None })).unwrap();
     store
         .apply(
             &human(),
             RequestEnvelope::new(Op::SpawnPrepare {
-                seat: "vicesuper".to_string(),
+                seat: "reviewer".to_string(),
                 role: None,
                 agent: None,
                 model: None,
@@ -184,7 +184,7 @@ fn a_standing_brief_is_sent_now_and_again_on_every_fresh_launch() {
             }),
         )
         .unwrap();
-    let again = unread(&store, &team_id, "vicesuper");
+    let again = unread(&store, &team_id, "reviewer");
     assert!(again.iter().any(|i| i.subject == "Your standing brief" && i.body.contains("RUBRIC.md")), "{again:?}");
 }
 
@@ -403,7 +403,7 @@ fn done_verdict_and_ask_refuse_finished_tasks_without_mutating_state() {
 
     store
         .apply(
-            &seat("vicesuper"),
+            &seat("reviewer"),
             RequestEnvelope::new(Op::Verdict {
                 task_id: task.task_id.clone(),
                 verdict: VerdictKind::Pass,
@@ -413,7 +413,7 @@ fn done_verdict_and_ask_refuse_finished_tasks_without_mutating_state() {
         .unwrap();
 
     // Mark existing inbox items read so we can verify refused ops ring nobody.
-    for s in ["super", "vicesuper", "worker1"] {
+    for s in ["super", "reviewer", "worker1"] {
         store
             .apply(
                 &seat(s),
@@ -447,7 +447,7 @@ fn done_verdict_and_ask_refuse_finished_tasks_without_mutating_state() {
     for verdict in [VerdictKind::Pass, VerdictKind::Fix, VerdictKind::Escalate] {
         let err = store
             .apply(
-                &seat("vicesuper"),
+                &seat("reviewer"),
                 RequestEnvelope::new(Op::Verdict {
                     task_id: task.task_id.clone(),
                     verdict,
@@ -481,7 +481,7 @@ fn done_verdict_and_ask_refuse_finished_tasks_without_mutating_state() {
         panic!("expected Task");
     };
     assert_eq!(still_done.status, TaskStatus::Completed);
-    assert!(unread(&store, &team_id, "vicesuper").is_empty());
+    assert!(unread(&store, &team_id, "reviewer").is_empty());
     assert!(unread(&store, &team_id, "super").is_empty());
 
     // Asking the supervisor without a finished task id still succeeds cleanly.
@@ -594,13 +594,13 @@ fn replayed_done_and_verdict_with_same_request_id_return_original_receipt() {
     };
     let v_first = store
         .apply(
-            &seat("vicesuper"),
+            &seat("reviewer"),
             RequestEnvelope::new(verdict_op.clone()).with_request_id("req-verdict-1"),
         )
         .unwrap();
     let v_replay = store
         .apply(
-            &seat("vicesuper"),
+            &seat("reviewer"),
             RequestEnvelope::new(verdict_op.clone()).with_request_id("req-verdict-1"),
         )
         .unwrap();
@@ -608,7 +608,7 @@ fn replayed_done_and_verdict_with_same_request_id_return_original_receipt() {
     assert!(
         store
             .apply(
-                &seat("vicesuper"),
+                &seat("reviewer"),
                 RequestEnvelope::new(verdict_op).with_request_id("req-verdict-2"),
             )
             .is_err(),
@@ -628,7 +628,7 @@ fn done_enforces_reviewer_blindness_and_records_assignee_on_unassigned_task() {
                 priority: TaskPriority::default(),
                 deps: vec![],
                 assign: None,
-                reviewer: Some("vicesuper".to_string()),
+                reviewer: Some("reviewer".to_string()),
                 issue_ref: None,
                 parent_id: None,
                 placement: None,
@@ -647,7 +647,7 @@ fn done_enforces_reviewer_blindness_and_records_assignee_on_unassigned_task() {
     // The reviewer cannot submit `done` on an unassigned task they are reviewing.
     let self_done = store
         .apply(
-            &seat("vicesuper"),
+            &seat("reviewer"),
             RequestEnvelope::new(Op::Done {
                 task_id: Some(task.task_id.clone()),
                 result: "built by reviewer".to_string(),
@@ -658,7 +658,7 @@ fn done_enforces_reviewer_blindness_and_records_assignee_on_unassigned_task() {
             }),
         )
         .unwrap_err();
-    assert!(matches!(self_done, Error::ReviewerBlindness { ref seat } if seat == "vicesuper"));
+    assert!(matches!(self_done, Error::ReviewerBlindness { ref seat } if seat == "reviewer"));
 
     // Another seat submitting `done` records itself as `assignee_seat`, so it cannot self-verdict.
     let ReceiptData::DoneResult { task: after_done, .. } = store
@@ -696,7 +696,7 @@ fn done_enforces_reviewer_blindness_and_records_assignee_on_unassigned_task() {
     // The designated reviewer can still pass it.
     store
         .apply(
-            &seat("vicesuper"),
+            &seat("reviewer"),
             RequestEnvelope::new(Op::Verdict {
                 task_id: task.task_id,
                 verdict: VerdictKind::Pass,

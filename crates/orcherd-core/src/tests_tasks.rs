@@ -50,7 +50,7 @@ fn create_task(store: &mut Store, title: &str, priority: TaskPriority) -> Task {
                 priority,
                 deps: vec![],
                 assign: None,
-                reviewer: Some("vicesuper".to_string()),
+                reviewer: Some("reviewer".to_string()),
                 issue_ref: None,
                 parent_id: None,
                 placement: None,
@@ -593,7 +593,7 @@ fn budgeted_task_renders_stop_rule_in_inbox_flags_overrun_in_status_and_supports
                 priority: TaskPriority::P1,
                 deps: vec![],
                 assign: Some("worker1".to_string()),
-                reviewer: Some("vicesuper".to_string()),
+                reviewer: Some("reviewer".to_string()),
                 issue_ref: None,
                 parent_id: None,
                 placement: None,
@@ -853,7 +853,7 @@ fn fix_verdict_then_freeze_and_unfreeze_keeps_task_in_progress_and_refuses_stale
             .unwrap();
         store
             .apply(
-                &seat("vicesuper"),
+                &seat("reviewer"),
                 RequestEnvelope::new(Op::Verdict {
                     task_id: task.task_id.clone(),
                     verdict: VerdictKind::Fix,
@@ -902,7 +902,7 @@ fn fix_verdict_then_freeze_and_unfreeze_keeps_task_in_progress_and_refuses_stale
     // A stale/premature `verdict pass` before a fresh `done` MUST be refused.
     let err = store
         .apply(
-            &seat("vicesuper"),
+            &seat("reviewer"),
             RequestEnvelope::new(Op::Verdict {
                 task_id: task.task_id.clone(),
                 verdict: VerdictKind::Pass,

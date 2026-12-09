@@ -34,7 +34,7 @@ every machine together.
 orcherd init --name shop --template review-crew --goal "Ship the checkout rewrite"
 
 # Two tasks; the second waits for the first
-orcherd task create --title "Cart API" --spec-file briefs/cart.md --reviewer vicesuper
+orcherd task create --title "Cart API" --spec-file briefs/cart.md --reviewer reviewer
 orcherd task create --title "Checkout UI" --spec-file briefs/ui.md --deps <task-1>
 
 # Start a worker in its own worktree on the first task

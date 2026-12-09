@@ -557,7 +557,7 @@ mod tests {
             )
             .unwrap();
 
-        // Create a task assigned to worker1 with reviewer `vicesuper` and hand it in to enter `review`.
+        // Create a task assigned to worker1 with reviewer `reviewer` and hand it in to enter `review`.
         let ReceiptData::Task(rev_task) = store
             .apply(
                 &human,
@@ -565,7 +565,7 @@ mod tests {
                     title: Some("Reviewed work".to_owned()),
                     spec: "Build and submit".to_owned(),
                     deps: vec![],
-                    reviewer: Some("vicesuper".to_owned()),
+                    reviewer: Some("reviewer".to_owned()),
                     assign: Some("worker1".to_owned()),
                     issue_ref: None,
                     parent_id: None,
@@ -611,7 +611,7 @@ mod tests {
         let reviewer = proj
             .seats
             .iter()
-            .find(|s| s.name == "vicesuper")
+            .find(|s| s.name == "reviewer")
             .unwrap()
             .clone();
         let rev_target = active_work_target(&proj, &reviewer).expect("reviewer target");

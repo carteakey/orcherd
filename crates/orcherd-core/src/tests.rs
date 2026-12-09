@@ -118,7 +118,7 @@ fn template_seeding_for_all_three_templates() {
     let mut store = Store::open_in_memory().expect("in-memory store");
 
     for (name, tpl, expected) in [
-        ("t-review", TemplateKind::ReviewCrew, vec!["super", "vicesuper", "planner", "worker1", "worker2", "worker3"]),
+        ("t-review", TemplateKind::ReviewCrew, vec!["super", "reviewer", "planner", "worker1", "worker2", "worker3"]),
         ("t-studio", TemplateKind::StudioCrew, vec!["director", "builder-a", "builder-b", "gauntlet", "viewer-value"]),
         ("t-small", TemplateKind::Small, vec!["super", "w1", "w2", "w3"]),
     ] {
@@ -147,7 +147,7 @@ fn idempotent_mutation_receipts_and_conflict_detection() {
     init_review_team(&mut store);
 
     let actor = seat_actor("super");
-    let op1 = task_create_op("Build P1", vec![], Some("worker1"), Some("vicesuper"));
+    let op1 = task_create_op("Build P1", vec![], Some("worker1"), Some("reviewer"));
 
     let receipt_a = store
         .apply(&actor, RequestEnvelope::new(op1.clone()).with_request_id("req-100"))
@@ -203,7 +203,7 @@ fn reviewer_blindness_invariant_enforced_across_ops() {
     assert!(matches!(err1, Error::ReviewerBlindness { ref seat } if seat == "worker1"));
 
     let ReceiptData::Task(task) = store
-        .apply(&seat_actor("super"), RequestEnvelope::new(task_create_op("Valid task", vec![], None, Some("vicesuper"))))
+        .apply(&seat_actor("super"), RequestEnvelope::new(task_create_op("Valid task", vec![], None, Some("reviewer"))))
         .expect("create task")
         .data
     else {
@@ -215,19 +215,19 @@ fn reviewer_blindness_invariant_enforced_across_ops() {
             &seat_actor("super"),
             RequestEnvelope::new(Op::TaskAssign {
                 task_id: task.task_id.clone(),
-                to_seat: "vicesuper".to_string(),
+                to_seat: "reviewer".to_string(),
                 reviewer: None,
                 spec: None,
                 override_wip: false,
             }),
         )
         .expect_err("assign to reviewer must fail");
-    assert!(matches!(err2, Error::ReviewerBlindness { ref seat } if seat == "vicesuper"));
+    assert!(matches!(err2, Error::ReviewerBlindness { ref seat } if seat == "reviewer"));
 
     let err3 = store
-        .apply(&seat_actor("vicesuper"), RequestEnvelope::new(Op::TaskClaim { task_id: task.task_id.clone(), override_wip: false }))
+        .apply(&seat_actor("reviewer"), RequestEnvelope::new(Op::TaskClaim { task_id: task.task_id.clone(), override_wip: false }))
         .expect_err("claim by reviewer must fail");
-    assert!(matches!(err3, Error::ReviewerBlindness { ref seat } if seat == "vicesuper"));
+    assert!(matches!(err3, Error::ReviewerBlindness { ref seat } if seat == "reviewer"));
 
     store
         .apply(
@@ -235,7 +235,7 @@ fn reviewer_blindness_invariant_enforced_across_ops() {
             RequestEnvelope::new(Op::TaskAssign {
                 task_id: task.task_id.clone(),
                 to_seat: "worker1".to_string(),
-                reviewer: Some("vicesuper".to_string()),
+                reviewer: Some("reviewer".to_string()),
                 spec: None,
                 override_wip: false,
             }),
@@ -281,7 +281,7 @@ fn dag_auto_unblocking_on_done_and_verdict_pass() {
         panic!("expected Task");
     };
     let ReceiptData::Task(task_b) = store
-        .apply(&seat_actor("super"), RequestEnvelope::new(task_create_op("Task B", vec![], Some("worker2"), Some("vicesuper"))))
+        .apply(&seat_actor("super"), RequestEnvelope::new(task_create_op("Task B", vec![], Some("worker2"), Some("reviewer"))))
         .expect("create B")
         .data
     else {
@@ -334,7 +334,7 @@ fn dag_auto_unblocking_on_done_and_verdict_pass() {
 
     let ReceiptData::VerdictResult { unblocked_task_ids: unblocked_by_b, .. } = store
         .apply(
-            &seat_actor("vicesuper"),
+            &seat_actor("reviewer"),
             RequestEnvelope::new(Op::Verdict {
                 task_id: task_b.task_id,
                 verdict: VerdictKind::Pass,
@@ -364,7 +364,7 @@ fn three_round_fix_auto_escalation() {
     init_review_team(&mut store);
 
     let ReceiptData::Task(task) = store
-        .apply(&seat_actor("super"), RequestEnvelope::new(task_create_op("Tricky parser", vec![], Some("worker1"), Some("vicesuper"))))
+        .apply(&seat_actor("super"), RequestEnvelope::new(task_create_op("Tricky parser", vec![], Some("worker1"), Some("reviewer"))))
         .expect("create task")
         .data
     else {
@@ -388,7 +388,7 @@ fn three_round_fix_auto_escalation() {
 
         let ReceiptData::VerdictResult { task: t_after, gate, escalated, .. } = store
             .apply(
-                &seat_actor("vicesuper"),
+                &seat_actor("reviewer"),
                 RequestEnvelope::new(Op::Verdict {
                     task_id: task.task_id.clone(),
                     verdict: VerdictKind::Fix,
@@ -422,7 +422,7 @@ fn three_round_fix_auto_escalation() {
 
     let ReceiptData::VerdictResult { task: t3, gate: gate3, escalated, .. } = store
         .apply(
-            &seat_actor("vicesuper"),
+            &seat_actor("reviewer"),
             RequestEnvelope::new(Op::Verdict {
                 task_id: task.task_id,
                 verdict: VerdictKind::Fix,
@@ -581,7 +581,7 @@ fn human_approval_guard_for_seat_remove_and_handoff() {
     assert!(matches!(missing_err, Error::NotFound { entity: "seat", .. }));
 
     let ReceiptData::Gate(role_gate) = store
-        .apply(&seat_actor("super"), RequestEnvelope::new(Op::SeatHandoff { to_seat: "vicesuper".to_string() }))
+        .apply(&seat_actor("super"), RequestEnvelope::new(Op::SeatHandoff { to_seat: "reviewer".to_string() }))
         .expect("request handoff")
         .data
     else {
@@ -590,7 +590,7 @@ fn human_approval_guard_for_seat_remove_and_handoff() {
     assert_eq!(role_gate.kind, GateKind::ApprovalRole);
 
     let role_deny = store
-        .apply(&seat_actor("vicesuper"), RequestEnvelope::new(Op::Approve { gate_id: role_gate.gate_id.clone(), resolution: None }))
+        .apply(&seat_actor("reviewer"), RequestEnvelope::new(Op::Approve { gate_id: role_gate.gate_id.clone(), resolution: None }))
         .expect_err("agent seat cannot approve handoff");
     assert!(matches!(role_deny, Error::PermissionDenied(_)));
 
@@ -599,8 +599,8 @@ fn human_approval_guard_for_seat_remove_and_handoff() {
         .expect("human approve handoff");
 
     let ReceiptData::Seat(new_sup) = store
-        .apply(&human(), RequestEnvelope::new(Op::SeatShow { seat: "vicesuper".to_string() }))
-        .expect("show vicesuper")
+        .apply(&human(), RequestEnvelope::new(Op::SeatShow { seat: "reviewer".to_string() }))
+        .expect("show reviewer")
         .data
     else {
         panic!("expected Seat");
@@ -773,17 +773,17 @@ fn send_selectors_prefix_resolution_and_seat_lifecycle_ops() {
         .expect_err("ambiguous seat prefix");
     assert!(matches!(ambig, Error::AmbiguousPrefix { entity: "seat", .. }));
 
-    // Unique prefix "vice" resolves to vicesuper
+    // Unique prefix "rev" resolves to reviewer
     let ReceiptData::Seat(vice) = store
-        .apply(&human(), RequestEnvelope::new(Op::SeatShow { seat: "vice".to_string() }))
+        .apply(&human(), RequestEnvelope::new(Op::SeatShow { seat: "rev".to_string() }))
         .expect("unique seat prefix")
         .data
     else {
         panic!("expected Seat");
     };
-    assert_eq!(vice.name, "vicesuper");
+    assert_eq!(vice.name, "reviewer");
 
-    // Send to @workers (worker1, worker2, worker3) and @reviewers (vicesuper)
+    // Send to @workers (worker1, worker2, worker3) and @reviewers (reviewer)
     let ReceiptData::Sent { recipients: w_recips, .. } = store
         .apply(
             &seat_actor("super"),

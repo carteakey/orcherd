@@ -1,6 +1,6 @@
 # Seat
 
-A **seat** is a durable, named member of a team: `super`, `vicesuper`, `worker1`, `builder-a`. It
+A **seat** is a durable, named member of a team: `super`, `reviewer`, `worker1`, `builder-a`. It
 outlives any single task. That is the point: an agent that is already running stays signed in and
 keeps its context, so the next task starts warm instead of cold.
 

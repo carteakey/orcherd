@@ -5,7 +5,7 @@ refuses an assignment where `reviewer_seat` equals `assignee_seat`, and refuses 
 seat that built the task. This is the reviewer blindness invariant.
 
 ```sh
-orcherd task create --title "Cart API" --spec-file cart.md --reviewer vicesuper
+orcherd task create --title "Cart API" --spec-file cart.md --reviewer reviewer
 ```
 
 ## The review loop
