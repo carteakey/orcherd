@@ -34,6 +34,8 @@ bootstrap_symlinks = [
 # Optional: warm-seat turn ceiling (0 or omitted = off). `ORCHERD status` shows live turn
 # counts and flags seats at or past `max_warm_turns` with `[RECYCLE]`; `ORCHERD spawn --task`
 # recycles idle seats past the ceiling fresh instead of warm-reusing a drifted session.
+# Supervisor seats are exempt: they live for the whole session, so they never get `[RECYCLE]`
+# and are never recycled.
 max_warm_turns = 12
 
 # Optional: override a harness's base binary and flags; --model and resume flags still append.

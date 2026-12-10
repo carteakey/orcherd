@@ -232,6 +232,8 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
     // bound terminal is still alive and still has the expected agent in front (SPEC.md §3.2).
     // When `[team].max_warm_turns` is set and an idle seat reached the ceiling, recycle it
     // fresh on the next task dispatch instead of warm-reusing a drifted session (#20).
+    // A supervisor seat is exempt: it is long-lived (often the human-facing terminal) and must
+    // never be killed by the ceiling, whatever its turn count (#57).
     let mut recycle_note = None;
     if let Ok(ref core) = core_res
         && let Ok(proj) = store.team_projection(&team.team_id)
@@ -262,6 +264,7 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
             rec.and_then(|r| {
                 should_recycle_warm_seat(
                     r,
+                    existing.role,
                     project_cfg.max_warm_turns(),
                     resume_session.is_some(),
                     has_active_dispatch,
@@ -617,15 +620,19 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
 }
 
 /// Returns `Some(turn_count)` when a live warm seat should be recycled fresh
-/// before dispatching a new task: `max_warm_turns` is configured, `--resume`
-/// was not requested, the seat has no active dispatch and is not mid-turn
-/// (`Working`), and `rec.turn >= max_warm_turns` (#20).
+/// before dispatching a new task: the seat is not the supervisor, `max_warm_turns`
+/// is configured, `--resume` was not requested, the seat has no active dispatch and
+/// is not mid-turn (`Working`), and `rec.turn >= max_warm_turns` (#20, #57).
 pub(crate) fn should_recycle_warm_seat(
     rec: &orcherd_hc::wire::Terminal,
+    role: SeatRole,
     max_warm_turns: Option<u64>,
     resume_requested: bool,
     has_active_dispatch: bool,
 ) -> Option<u64> {
+    if role == SeatRole::Supervisor {
+        return None;
+    }
     let limit = max_warm_turns.filter(|&n| n > 0)?;
     if resume_requested || has_active_dispatch {
         return None;

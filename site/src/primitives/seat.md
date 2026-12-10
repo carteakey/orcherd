@@ -52,4 +52,6 @@ seat created as Claude), `rebind` switches the seat's agent to match and says so
 rings a seat whose own agent is in front. Pass `--agent <id>` to set it yourself.
 
 With `max_warm_turns` set, `orcherd status` flags seats that have run past the limit, and
-`spawn --task` recycles an idle one fresh instead of reusing a drifted session.
+`spawn --task` recycles an idle one fresh instead of reusing a drifted session. Supervisor seats
+are exempt: they run for the whole session (often they are the human-facing terminal), so they
+show a bare turn count and are never flagged or recycled.

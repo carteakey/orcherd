@@ -99,6 +99,8 @@ archive_bulletin_after = "72h"
 # Optional warm-seat turn ceiling (`0` or omitted = off). `orcherd status` surfaces live turn counts
 # and flags seats at or past `max_warm_turns` with `[RECYCLE]`; `orcherd spawn --task` recycles idle
 # seats at or past the ceiling fresh instead of warm-reusing a drifted session (#20).
+# Supervisor seats are exempt: they live for the whole session (often the human-facing terminal),
+# so they show a bare turn count and are never flagged or recycled (#57).
 max_warm_turns = 12
 
 # Optional per-seat keepalive override (`0` disables for that seat):
