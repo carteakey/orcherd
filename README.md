@@ -108,6 +108,9 @@ flowchart LR
   fast-forwards `main` and pushes without touching anyone's checkout.
 - **Problems come to you.** A stuck, silent or crashed agent is reported to the supervisor.
 
+How it compares with Claude Code's agent teams, Antigravity's Agent Manager and session managers
+like Claude Squad is on [one page](https://orcherd.xyz/comparison.html).
+
 The [documentation](https://orcherd.xyz/) walks through each piece: seats, tasks,
 the inbox, decision gates, blind review, landing, worktrees, other machines, and the Herdr app board.
 

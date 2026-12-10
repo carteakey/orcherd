@@ -3,6 +3,7 @@
 [Introduction](index.md)
 [Quickstart](quickstart.md)
 [How it works](how-it-works.md)
+[Compared with alternatives](comparison.md)
 
 # Primitives
 
