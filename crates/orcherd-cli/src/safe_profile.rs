@@ -74,15 +74,35 @@ const AUTH_REFRESH_MARKERS: &[&str] = &[
 ];
 
 /// Screen error markers corroborating that requests are actually failing due to auth/permissions.
+/// Require HTTP/status context around 401/403 so normal output like `403 lines` or `1,401 tokens`
+/// does not trigger a false positive (#23).
 const AUTH_ERROR_MARKERS: &[&str] = &[
-    "401",
-    "403",
-    "unauthorized",
-    "forbidden",
+    "http 401",
+    "http 403",
+    "http status 401",
+    "http status 403",
+    "401 unauthorized",
+    "403 forbidden",
+    "status 401",
+    "status 403",
+    "status: 401",
+    "status: 403",
+    "status:401",
+    "status:403",
+    "status=401",
+    "status=403",
+    "status code 401",
+    "status code 403",
+    "status code: 401",
+    "status code: 403",
+    "status code:401",
+    "status code:403",
+    "status code=401",
+    "status code=403",
+    "invalid_grant",
     "permission_denied",
     "unauthenticated",
     "authentication failed",
-    "invalid_grant",
 ];
 
 /// Outcome of startup or warm-reuse screen preflight.
@@ -98,48 +118,36 @@ pub enum StartupPreflight {
     },
 }
 
-/// Strips ANSI CSI (`ESC [ ...`) and OSC (`ESC ] ... BEL/ST`) escape sequences.
-fn strip_ansi(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let mut chars = input.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c != '\x1b' {
-            out.push(c);
-            continue;
-        }
-        match chars.peek().copied() {
-            Some('[') => {
-                chars.next();
-                for ch in chars.by_ref() {
-                    if ('@'..='~').contains(&ch) {
-                        break;
-                    }
-                }
-            }
-            Some(']') => {
-                chars.next();
-                while let Some(ch) = chars.next() {
-                    if ch == '\x07' {
-                        break;
-                    }
-                    if ch == '\x1b' && chars.peek() == Some(&'\\') {
-                        chars.next();
-                        break;
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    out
-}
-
 fn normalize_for_match(raw: &str) -> String {
-    strip_ansi(raw)
+    crate::model_check::strip_ansi(raw)
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
         .to_ascii_lowercase()
+}
+
+fn is_word_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+fn contains_bounded(haystack: &str, needle: &str) -> bool {
+    let hb = haystack.as_bytes();
+    let nb = needle.as_bytes();
+    if nb.is_empty() || hb.len() < nb.len() {
+        return false;
+    }
+    let mut start = 0;
+    while let Some(rel) = haystack[start..].find(needle) {
+        let idx = start + rel;
+        let end = idx + nb.len();
+        let left_ok = idx == 0 || !is_word_byte(hb[idx - 1]);
+        let right_ok = end == hb.len() || !is_word_byte(hb[end]);
+        if left_ok && right_ok {
+            return true;
+        }
+        start = idx + 1;
+    }
+    false
 }
 
 /// Matches `Sign-in update needed` / `Run /logout to sign in again` in a screen excerpt (#23).
@@ -148,10 +156,13 @@ pub fn match_auth_refresh_warning(screen: &str) -> Option<&'static str> {
     AUTH_REFRESH_MARKERS.iter().find(|m| norm.contains(**m)).copied()
 }
 
-/// Matches corroborating auth/permission request-failure text (`401`, `403`, etc.).
+/// Matches corroborating auth/permission request-failure text (`HTTP 401`, `403 Forbidden`, etc.).
 pub fn match_auth_error(screen: &str) -> Option<&'static str> {
     let norm = normalize_for_match(screen);
-    AUTH_ERROR_MARKERS.iter().find(|m| norm.contains(**m)).copied()
+    AUTH_ERROR_MARKERS
+        .iter()
+        .find(|m| contains_bounded(&norm, m))
+        .copied()
 }
 
 /// Formats the actionable `next` / escalation message for a corroborated `auth_refresh` block.
@@ -186,7 +197,7 @@ pub fn read_screen_excerpt(core: &Core, terminal: &str) -> Option<String> {
 /// Keeps the last `EXCERPT_MAX_LINES` non-empty lines of `raw`, stripped of ANSI escapes
 /// and bounded to `EXCERPT_MAX_BYTES`.
 pub fn extract_screen_excerpt(raw: &str) -> Option<String> {
-    let clean = strip_ansi(raw);
+    let clean = crate::model_check::strip_ansi(raw);
     let lines: Vec<&str> = clean
         .lines()
         .map(str::trim_end)
@@ -720,6 +731,33 @@ requests may fail. Run /logout to sign in again.";
             assert!(
                 matches!(warm_err, StartupPreflight::Block { stage: "auth_refresh", .. }),
                 "expected warm auth_refresh block on 401: {warm_err:?}"
+            );
+            // 4. Warning + incidental numbers/words like `403 lines`, `1,401 tokens`, `port 4031`,
+            // or `forbidden` in code text must NOT false-positive as `auth_refresh`.
+            let benign_output = format!(
+                "{sample}\n403 lines changed, 1,401 tokens used on port 4031 (commit a401f: forbidden path)"
+            );
+            let cold_benign = evaluate_startup_preflight(
+                "worker1",
+                "t7",
+                false,
+                Some(StatusState::Idle),
+                None,
+                Some(&benign_output),
+            );
+            assert!(
+                matches!(cold_benign, StartupPreflight::Warn(_)),
+                "benign numbers/words must stay Warn: {cold_benign:?}"
+            );
+            let warm_benign = evaluate_warm_preflight(
+                "worker1",
+                "t7",
+                Some(StatusState::Idle),
+                Some(&benign_output),
+            );
+            assert!(
+                matches!(warm_benign, StartupPreflight::Warn(_)),
+                "benign numbers/words on warm reuse must stay Warn: {warm_benign:?}"
             );
         }
 

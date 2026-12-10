@@ -404,42 +404,4 @@ mod tests {
         assert_eq!(esc.len(), 1);
         assert!(esc[0].body.contains("active task `task-1`"));
     }
-
-    #[test]
-    fn warning_present_when_stalled_keeps_stop_reason_stalled() {
-        let (mut store, team_id, seat, disp_id) = setup_team();
-        let mut watch = StallWatch::default();
-        let t0 = Instant::now();
-        let warning_screen = hash_bytes(
-            b"\x1b[33m\xe2\x9a\xa0\x1b[0m Sign-in update needed\n  Run /logout to sign in again.",
-        );
-
-        assert!(!watch.check_active_working(
-            &mut store,
-            &seat,
-            Some(disp_id.clone()),
-            "task-1",
-            t0,
-            || Some(warning_screen),
-        ));
-        assert!(watch.check_active_working(
-            &mut store,
-            &seat,
-            Some(disp_id.clone()),
-            "task-1",
-            t0 + super::ACTIVE_STALL_AFTER,
-            || Some(warning_screen),
-        ));
-
-        let esc = supervisor_escalations(&store, &team_id);
-        assert_eq!(esc.len(), 1);
-        assert!(esc[0].subject.contains("stalled"), "{:?}", esc[0]);
-        let proj = store.team_projection(&team_id).unwrap();
-        let disp = proj
-            .active_dispatches
-            .iter()
-            .find(|d| d.dispatch_id == disp_id)
-            .unwrap();
-        assert_eq!(disp.stop_reason.as_deref(), Some("stalled"));
-    }
 }

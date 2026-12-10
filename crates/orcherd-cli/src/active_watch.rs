@@ -215,17 +215,13 @@ impl ActiveWatch {
                 }
             }
             WatchAction::Escalate(t) => {
-                let mut detail = format_unreported_idle_detail(seat, &t);
-                if let Some(excerpt) = read_screen_excerpt(core, target_address) {
-                    if let Some(note) =
-                        crate::safe_profile::auth_refresh_note(target_address, Some(&excerpt))
-                    {
-                        detail.push_str("\n\n");
-                        detail.push_str(&note);
-                    }
-                    detail.push_str("\n\nRecent terminal output:\n");
-                    detail.push_str(&excerpt);
-                }
+                let excerpt = read_screen_excerpt(core, target_address);
+                let detail = format_unreported_idle_escalation_detail(
+                    seat,
+                    &t,
+                    target_address,
+                    excerpt.as_deref(),
+                );
                 let actor = Actor::Human {
                     terminal: Some("orcherd-daemon".to_owned()),
                 };
@@ -329,6 +325,24 @@ fn format_unreported_idle_detail(seat: &Seat, target: &ActiveTarget) -> String {
             seat.name,
         ),
     }
+}
+
+pub(crate) fn format_unreported_idle_escalation_detail(
+    seat: &Seat,
+    target: &ActiveTarget,
+    target_address: &str,
+    excerpt: Option<&str>,
+) -> String {
+    let mut detail = format_unreported_idle_detail(seat, target);
+    if let Some(screen) = excerpt.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(note) = crate::safe_profile::auth_refresh_note(target_address, Some(screen)) {
+            detail.push_str("\n\n");
+            detail.push_str(&note);
+        }
+        detail.push_str("\n\nRecent terminal output:\n");
+        detail.push_str(screen);
+    }
+    detail
 }
 
 #[cfg(test)]
@@ -625,15 +639,22 @@ mod tests {
         assert!(rev_target.dispatch_id.is_none());
         assert!(format_idle_nudge(&rev_target).contains("orcherd verdict"));
 
-        // Non-destructive unreported_idle escalation notifies supervisor once without failing dispatches.
+        // Non-destructive unreported_idle escalation with the agy sign-in warning keeps
+        // `unreported_idle` and appends an advisory `/logout` note.
+        let warning_detail = super::format_unreported_idle_escalation_detail(
+            &reviewer,
+            &rev_target,
+            "t1",
+            Some("⚠ Sign-in update needed\n  Run /logout to sign in again."),
+        );
         store
             .apply(
                 &human,
                 RequestEnvelope::new(Op::DaemonEscalate {
-                    seat: "worker1".to_owned(),
-                    dispatch_id: Some(disp.dispatch_id.clone()),
+                    seat: "reviewer".to_owned(),
+                    dispatch_id: Some(rev_task.task_id.clone()),
                     stop_reason: "unreported_idle".to_owned(),
-                    detail: "worker went idle".to_owned(),
+                    detail: warning_detail,
                 })
                 .with_team(&team_id),
             )
@@ -645,15 +666,18 @@ mod tests {
             .filter(|i| i.kind == InboxKind::Escalation && i.subject.contains("went idle"))
             .collect();
         assert_eq!(escalations.len(), 1);
-
-        // Unreported-idle excerpts with the agy sign-in warning keep `unreported_idle`
-        // and append an advisory `/logout` note.
-        let note = crate::safe_profile::auth_refresh_note(
-            "t1",
-            Some("⚠ Sign-in update needed\n  Run /logout to sign in again."),
-        )
-        .expect("advisory note expected");
-        assert!(note.contains("/logout"), "{note}");
-        assert!(note.contains("do not spawn more seats around it"), "{note}");
+        assert!(escalations[0].body.contains("/logout"), "{}", escalations[0].body);
+        assert!(
+            escalations[0].body.contains("do not spawn more seats around it"),
+            "{}",
+            escalations[0].body
+        );
+        let proj_after = store.team_projection(&team_id).unwrap();
+        let review_task = proj_after
+            .tasks
+            .iter()
+            .find(|t| t.task_id == rev_task.task_id)
+            .unwrap();
+        assert_eq!(review_task.status, orcherd_core::TaskStatus::Review);
     }
 }
