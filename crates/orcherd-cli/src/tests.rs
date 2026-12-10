@@ -956,3 +956,163 @@ fn extract_global_flags_preserves_option_values_and_double_dash() {
     assert!(!g.version && !g.json);
     assert_eq!(rest, args(&["ask", "--", "-V", "--json"]));
 }
+
+#[test]
+fn taskless_spawn_guard_needs_pending_work_and_creates_no_task() {
+    let tmp = TempDir::new().unwrap();
+    let db_path = tmp.path().join("store.sqlite3");
+    let mut store = Store::open(&db_path).unwrap();
+    let human = Actor::Human { terminal: None };
+    store
+        .apply(
+            &human,
+            RequestEnvelope::new(Op::Init {
+                name: "guard-crew".to_owned(),
+                template: Some(TemplateKind::Small),
+                goal: Some("Taskless spawn guard".to_owned()),
+                workspace_root: tmp.path().display().to_string(),
+                bootstrap_symlinks: Vec::new(),
+                bootstrap_copies: Vec::new(),
+            }),
+        )
+        .unwrap();
+    let team_id = store.resolve_team(Some("guard-crew")).unwrap().team_id;
+
+    let task_count = |store: &mut Store| match store
+        .apply(
+            &human,
+            RequestEnvelope::new(Op::TaskList {
+                status: None,
+                ready_only: false,
+                include_all: true,
+                include_archived: true,
+            })
+            .with_team(&team_id),
+        )
+        .unwrap()
+        .data
+    {
+        ReceiptData::Tasks(tasks) => tasks.len(),
+        _ => panic!("expected task list"),
+    };
+    let tasks_before = task_count(&mut store);
+
+    // A seat with no standing brief and no unread inbox is refused, and the error names
+    // the ways to give it work.
+    let err = crate::spawn::ensure_taskless_spawn_has_work(&store, &team_id, "ghost")
+        .expect_err("a seat with no pending work must be refused");
+    assert!(err.contains("orcherd seat brief ghost"), "next hint: {err}");
+    assert!(err.contains("--task <task_id>"), "next hint: {err}");
+
+    // Registering a seat tasklessly creates the seat but no task and no dispatch.
+    let ReceiptData::SpawnPrepared { task, dispatch, .. } = store
+        .apply(
+            &human,
+            RequestEnvelope::new(Op::SpawnPrepare {
+                seat: "reviewer".to_owned(),
+                role: Some(SeatRole::Reviewer),
+                agent: Some("claude".to_owned()),
+                model: None,
+                account: None,
+                effort: None,
+                worktree_path: None,
+                branch: None,
+                machine: None,
+                task_id: None,
+                spec: None,
+                title: None,
+                keep_open: None,
+                resume_session: None,
+                retry_of: None,
+            })
+            .with_team(&team_id),
+        )
+        .unwrap()
+        .data
+    else {
+        panic!("expected SpawnPrepared");
+    };
+    assert!(
+        task.is_none() && dispatch.is_none(),
+        "taskless spawn must mint nothing"
+    );
+    assert_eq!(
+        task_count(&mut store),
+        tasks_before,
+        "no task row on the taskless path"
+    );
+
+    // The fresh seat has nothing to do yet, so the guard still refuses it.
+    crate::spawn::ensure_taskless_spawn_has_work(&store, &team_id, "reviewer")
+        .expect_err("a registered seat without brief or inbox is refused too");
+
+    // A standing brief makes the taskless spawn acceptable.
+    store
+        .apply(
+            &human,
+            RequestEnvelope::new(Op::SeatBrief {
+                seat: "reviewer".to_owned(),
+                brief: "You are the blind reviewer.".to_owned(),
+            })
+            .with_team(&team_id),
+        )
+        .unwrap();
+    crate::spawn::ensure_taskless_spawn_has_work(&store, &team_id, "reviewer")
+        .expect("a standing brief must allow a taskless spawn");
+
+    // So does an unread inbox item, with no brief at all.
+    store
+        .apply(
+            &human,
+            RequestEnvelope::new(Op::Send {
+                to: "w1".to_owned(),
+                subject: "heads up".to_owned(),
+                body: "Review request queued.".to_owned(),
+            })
+            .with_team(&team_id),
+        )
+        .unwrap();
+    // `w1` (template seat) has a brief, so prove the unread path on a brief-less seat:
+    // register `solo` tasklessly, send it a message, then the guard accepts it.
+    store
+        .apply(
+            &human,
+            RequestEnvelope::new(Op::SpawnPrepare {
+                seat: "solo".to_owned(),
+                role: Some(SeatRole::Worker),
+                agent: Some("claude".to_owned()),
+                model: None,
+                account: None,
+                effort: None,
+                worktree_path: None,
+                branch: None,
+                machine: None,
+                task_id: None,
+                spec: None,
+                title: None,
+                keep_open: None,
+                resume_session: None,
+                retry_of: None,
+            })
+            .with_team(&team_id),
+        )
+        .unwrap();
+    crate::spawn::ensure_taskless_spawn_has_work(&store, &team_id, "solo")
+        .expect_err("solo has no brief yet");
+    store
+        .apply(
+            &human,
+            RequestEnvelope::new(Op::Send {
+                to: "solo".to_owned(),
+                subject: "review requested".to_owned(),
+                body: "task-1 moved to review; drain your inbox.".to_owned(),
+            })
+            .with_team(&team_id),
+        )
+        .unwrap();
+    crate::spawn::ensure_taskless_spawn_has_work(&store, &team_id, "solo")
+        .expect("unread inbox items must allow a taskless spawn");
+
+    // The guard never mutates: still no task rows were created anywhere.
+    assert_eq!(task_count(&mut store), tasks_before);
+}

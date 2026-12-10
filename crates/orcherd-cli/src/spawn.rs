@@ -198,6 +198,14 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
         .map_err(|e| annotate_team_not_found(e.to_string(), &state_dir))?;
     let project_cfg = worktree::load_project_config(Path::new(&team.workspace_root))?;
 
+    // A `spawn` with neither `--task` nor `--spec-file` nor `--retry-of` starts the seat with
+    // nothing to do unless it already has pending work of its own. Refuse those launches
+    // early with the ways to give the seat work, instead of booting an idle terminal (#56).
+    // `--no-launch` only registers/prepares the seat and starts nothing, so it stays exempt.
+    if !no_launch && task_id.is_none() && resolved_spec.is_none() && retry_of.is_none() {
+        ensure_taskless_spawn_has_work(&store, &team.team_id, &seat_name)?;
+    }
+
     // Prepare a worktree only when `--worktree` was passed explicitly; omitting it lets
     // `SpawnPrepare` keep an existing seat's recorded `worktree_path` (defaulting new seats to `current`).
     let prepared_wt = match worktree_arg.as_deref() {
@@ -611,6 +619,39 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
     }
     outln!("{}", format_receipt(&receipt, global.json));
     Ok(if receipt.failed_stage.is_some() { 1 } else { 0 })
+}
+
+/// Returns `Ok(())` when a `spawn` without `--task`/`--spec-file`/`--retry-of` may start
+/// `seat`: the seat needs pending work of its own — a standing brief or unread inbox items —
+/// so it boots into its brief and drains its inbox instead of a minted dummy task (#56).
+pub(crate) fn ensure_taskless_spawn_has_work(
+    store: &Store,
+    team_id: &str,
+    seat: &str,
+) -> Result<(), String> {
+    let clean = seat.trim().trim_start_matches('@');
+    let proj = store
+        .team_projection(team_id)
+        .map_err(|e| format!("failed to project team `{team_id}`: {e}"))?;
+    let has_brief = proj
+        .seats
+        .iter()
+        .find(|s| s.name == clean)
+        .is_some_and(|s| {
+            s.standing_brief
+                .as_deref()
+                .is_some_and(|b| !b.trim().is_empty())
+        });
+    let unread = proj.unread_counts.get(clean).copied().unwrap_or(0);
+    if has_brief || unread > 0 {
+        return Ok(());
+    }
+    Err(format!(
+        "`orcherd spawn --seat {clean}` without `--task`/`--spec-file` needs the seat to have \
+         pending work, but `{clean}` has no standing brief and no unread inbox items. \
+         Next: give it a standing brief with `orcherd seat brief {clean} --brief-file <brief.md>`, \
+         or start it on real work with `--task <task_id>` or `--spec-file <spec.md>`"
+    ))
 }
 
 /// Returns `Some(turn_count)` when a live warm seat should be recycled fresh
