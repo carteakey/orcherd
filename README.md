@@ -13,7 +13,12 @@
   <a href="https://orcherd.xyz/"><b>Documentation</b></a> ·
   <a href="https://orcherd.xyz/quickstart.html">Quickstart</a> ·
   <a href="https://orcherd.xyz/how-it-works.html">How it works</a> ·
+  <a href="https://orcherd.xyz/comparison.html">Alternatives</a> ·
   <a href="https://github.com/carteakey/orcherd/releases/latest">Releases</a>
+</p>
+
+<p align="center">
+  <img src="assets/readme-loop.gif" width="720" alt="A worker trying to approve its own task gets rejected by orcherd's reviewer-blindness check, while the separate reviewer wakes on a one-line doorbell and requests a fix." />
 </p>
 
 ---
@@ -99,6 +104,9 @@ flowchart LR
     UI[Herdr app board] -- "orcherd status --json" --> DB
 ```
 
+- **Regular panes, no ToS tricks.** Every seat runs the vendor's official CLI in a normal terminal
+  pane with your own sign-in — no token proxying, no unofficial wrappers, and no hidden background
+  spawns. Click into any pane to watch or steer it directly.
 - **Agents stay warm.** Each seat keeps its terminal across tasks, so it stays signed in and keeps
   its context.
 - **Nothing is pasted into a busy prompt.** Agents get a one-line doorbell between turns and read
@@ -107,6 +115,9 @@ flowchart LR
 - **Landing is one step.** `orcherd land` runs your checks in a throwaway worktree, then
   fast-forwards `main` and pushes without touching anyone's checkout.
 - **Problems come to you.** A stuck, silent or crashed agent is reported to the supervisor.
+
+How it compares with Claude Code's agent teams, Antigravity's Agent Manager and session managers
+like Claude Squad is on [one page](https://orcherd.xyz/comparison.html).
 
 The [documentation](https://orcherd.xyz/) walks through each piece: seats, tasks,
 the inbox, decision gates, blind review, landing, worktrees, other machines, and the Herdr app board.
