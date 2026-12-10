@@ -20,6 +20,7 @@ December 2026. If something here is wrong or out of date, please
 | --- | --- | --- | --- | --- |
 | **What it is** | A CLI and SQLite store that agents call from their own terminals | A lead Claude Code session that spawns teammate sessions | Antigravity's view for dispatching and watching several agents | A TUI, desktop app or board that runs one agent per worktree |
 | **Agent CLIs** | Claude Code, Codex, OpenCode; Antigravity and ZCode experimental. Mixed in one team | Claude Code only | Antigravity's own agents | Several, depending on the tool |
+| **How agents run** | Official CLIs in regular terminal panes; your normal sign-in, no token proxying or ToS workarounds | Built-in Claude Code teammates | Antigravity's built-in sessions | Official CLIs in regular panes or embedded terminals |
 | **Survives restarts** | Yes. State is in SQLite and seats keep their terminals | No. `/resume` doesn't restore teammates | Not documented | Sessions persist; there is no team state to restore |
 | **Who coordinates** | A supervisor agent, through an inbox, gates and a bulletin | The lead session | You, from the manager view | You |
 | **Task dependencies** | Yes, a task graph | Yes, a shared task list | Not documented | Vibe Kanban has a task board; the others don't |
@@ -30,6 +31,14 @@ December 2026. If something here is wrong or out of date, please
 | **Stuck or crashed agents** | Reported to the supervisor | Task status can lag; nudge by hand | You watch the manager view | You watch the sessions |
 | **Merging** | `orcherd land` gates in a throwaway worktree, then fast-forwards and pushes | By hand | By hand | By hand or a PR button |
 | **Setup** | orcherd + herdr-core, macOS or Linux | A setting in Claude Code | The Antigravity app | One app or binary |
+
+## Why regular terminal panes matter
+
+Every orcherd seat runs the vendor's official CLI inside a regular terminal pane using your normal
+sign-in or API key. There is no OAuth token scraping, no unofficial API proxy, no ToS grey area,
+and no opaque background spawn you can't inspect. If an agent needs a quick steer, hits a dialog,
+or starts going sideways, you click into its pane, look at its history, type directly to it, and
+hand it back to the team.
 
 ## Claude Code agent teams
 

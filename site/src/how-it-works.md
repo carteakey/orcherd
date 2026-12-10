@@ -14,6 +14,9 @@ flowchart LR
     UI[Herdr app board] -- "orcherd status --json" --> DB
 ```
 
+- **Regular terminal panes, no ToS tricks.** Every seat runs the vendor's official CLI in a normal
+  terminal pane with your own sign-in—no token proxying, no unofficial wrappers, and no hidden
+  background spawns. You can click into any seat's pane and watch or steer it directly.
 - **State lives in SQLite, not a window.** Commands open `store.sqlite3` in-process (WAL). Each one
   validates, writes, queues inbox items, and logs an audit row in one transaction. Reads write no
   audit rows. See [receipts](primitives/receipts.md).
@@ -34,17 +37,11 @@ flowchart LR
 The schema and wire contract are in
 [SPEC.md](https://github.com/carteakey/orcherd/blob/main/SPEC.md).
 
-## Why not…
+## Compared with alternatives
 
-| | Claude Code agent teams | Session managers<br><sub>Claude Squad, Conductor</sub> | **orcherd** |
-| --- | --- | --- | --- |
-| Agents | Claude Code only | Several CLIs, side by side | Any terminal agent, mixed in one team |
-| Coordination | Shared task list and messages | You coordinate them | Task DAG, inbox, decision gates, bulletin |
-| Review | Plan approval by the lead | You review diffs | A reviewer seat that can't review its own work, enforced |
-| Survives restarts | Teammates aren't restored on `/resume` | Sessions persist | Everything is in SQLite; seats stay signed in |
-| Worktrees | Not built in | One per session | One per seat, with `.env`/`.venv`/`node_modules` linked in |
-| Other machines | Local only | Local only | Seats on any `hc` machine over SSH |
-| Status | Experimental | Stable | v0.2 |
+Use Claude Code's agent teams for a quick Claude-only fan-out inside one session, or a session
+manager (Claude Squad, Conductor, Vibe Kanban) if you want to drive and review each agent yourself.
+Use orcherd when a team runs for hours or overnight, mixes CLIs or machines, or needs a reviewer
+that can never be the builder.
 
-Use Claude Code agent teams for a quick Claude-only fan-out inside one session. Use orcherd when the
-work runs for hours or days, mixes agents, or needs review you can trust.
+See the full feature-by-feature breakdown on [Compared with alternatives](comparison.md).

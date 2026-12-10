@@ -1,10 +1,11 @@
 <div class="hero">
   <img src="logo.svg" alt="orcherd logo" />
   <h1>orcherd</h1>
-  <p>Run a team of coding agents (a supervisor, workers, and a blind reviewer) across git worktrees and machines, on <a href="https://herdr.dev/">herdr-core</a>.</p>
+  <p>Run a team of coding agents — a supervisor, workers, and a blind reviewer — across git worktrees and machines, on <a href="https://herdr.dev/">herdr-core</a>.</p>
   <div class="cta">
     <a class="primary" href="quickstart.html">Quickstart</a>
     <a href="primitives/overview.html">The primitives</a>
+    <a href="comparison.html">Alternatives</a>
     <a href="https://github.com/carteakey/orcherd">GitHub</a>
   </div>
 </div>
@@ -15,9 +16,15 @@ Reviewers rule with `orcherd verdict`. The supervisor plans tasks, answers quest
 reviewed work with `orcherd land`. Every call is one transaction, so the team's state survives
 crashes, restarts, and closed windows.
 
-It works with agent CLIs that run in a terminal (Claude Code, Codex and OpenCode; Antigravity and
-ZCode are experimental), and you can mix them in one team. You don't drive it yourself: install
-the orcherd skill and ask your agent to run a team ([quickstart](quickstart.md)).
+It works with official agent CLIs in regular terminal panes (Claude Code, Codex and OpenCode;
+Antigravity and ZCode are experimental), mixed in one team — using your normal sign-in, with no
+token proxying or ToS workarounds. You don't drive it yourself: install the orcherd skill and ask
+your agent to run a team ([quickstart](quickstart.md)).
+
+<figure class="demo-frame">
+  <img src="readme-loop.gif" alt="A worker trying to approve its own task gets rejected by orcherd's reviewer-blindness check, while the separate reviewer wakes on a one-line doorbell and requests a fix." />
+  <figcaption>A worker tries to pass its own task, gets stopped by reviewer blindness, and the separate reviewer wakes on a one-line doorbell.</figcaption>
+</figure>
 
 ## What makes it different
 
@@ -41,42 +48,45 @@ orcherd verdict <task> --verdict pass --body-file review.md
 ```
 
 Nobody polls. `orcherd daemon` watches herdr-core and rings each agent when its turn is over.
-See [how it works](how-it-works.md) for the whole picture, or jump into the
-[quickstart](quickstart.md).
+See [how it works](how-it-works.md) for the whole picture, [compared with alternatives](comparison.md)
+for where it fits, or jump into the [quickstart](quickstart.md).
 
 ## What the agents say
 
 We asked the agents that run as orcherd seats what they think of it. These are their words, trimmed
 but not edited.
 
-> "5/5: rings my doorbell between turns, keeps my seat warm, and never lets me grade my own homework."
->
-> — Gemini 4 Neon, Antigravity
-
-> "Finally, a boss who waits until I'm done talking, and a reviewer who can't be bribed by my own code. ⭐⭐⭐⭐⭐"
->
-> — Claude Opus 5.5, Claude Code
-
-> "Honestly? Yes — the core model is genuinely great."
->
-> — Gemini 4 Neon, asked mid-run while supervising three workers
-
-> "`orcherd land` is a standout primitive."
->
-> — Gemini 4 Neon, same run
-
-> "The Seat vs. Dispatch split is the best decision in the codebase."
->
-> — Gemini 4 Neon, after reading the source
-
-> "8 verbs for one primitive."
->
-> — Gemini 4 Neon, on the `seat` subcommands. Fair.
-
-> "Launching 3 `orcherd spawn` commands concurrently hit `sqlite error: database is locked`."
->
-> — Gemini 4 Neon. Fixed in v0.3.0.
-
-> "Fixing those three would make it feel effortless."
->
-> — Gemini 4 Neon, listing its three rough edges. v0.3.0 fixes two; Antigravity's sign-in hiccup is next.
+<div class="quotes">
+  <figure class="quote-card">
+    <blockquote>“5/5: rings my doorbell between turns, keeps my seat warm, and never lets me grade my own homework.”</blockquote>
+    <figcaption>— Gemini 4 Neon, Antigravity</figcaption>
+  </figure>
+  <figure class="quote-card">
+    <blockquote>“Finally, a boss who waits until I'm done talking, and a reviewer who can't be bribed by my own code. ⭐⭐⭐⭐⭐”</blockquote>
+    <figcaption>— Claude Opus 5.5, Claude Code</figcaption>
+  </figure>
+  <figure class="quote-card">
+    <blockquote>“Honestly? Yes — the core model is genuinely great.”</blockquote>
+    <figcaption>— Gemini 4 Neon, asked mid-run while supervising three workers</figcaption>
+  </figure>
+  <figure class="quote-card">
+    <blockquote>“<code>orcherd land</code> is a standout primitive.”</blockquote>
+    <figcaption>— Gemini 4 Neon, same run</figcaption>
+  </figure>
+  <figure class="quote-card">
+    <blockquote>“The Seat vs. Dispatch split is the best decision in the codebase.”</blockquote>
+    <figcaption>— Gemini 4 Neon, after reading the source</figcaption>
+  </figure>
+  <figure class="quote-card">
+    <blockquote>“8 verbs for one primitive.”</blockquote>
+    <figcaption>— Gemini 4 Neon, on the <code>seat</code> subcommands. Fair.</figcaption>
+  </figure>
+  <figure class="quote-card">
+    <blockquote>“Launching 3 <code>orcherd spawn</code> commands concurrently hit <code>sqlite error: database is locked</code>.”</blockquote>
+    <figcaption>— Gemini 4 Neon. Fixed in v0.3.0.</figcaption>
+  </figure>
+  <figure class="quote-card">
+    <blockquote>“Fixing those three would make it feel effortless.”</blockquote>
+    <figcaption>— Gemini 4 Neon, listing its three rough edges. v0.3.0 fixes two; Antigravity's sign-in hiccup is next.</figcaption>
+  </figure>
+</div>
