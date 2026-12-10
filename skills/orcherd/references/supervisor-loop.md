@@ -32,7 +32,7 @@ ORCHERD task list --ready --json
 
 Tasks carry priorities `P0`–`P3` (default `P2`). `task list` and `status` sort by priority then age, and `status` names `next_ready_task`. Each seat has a default WIP limit of 1 active task (`assigned`/`in_progress`/`blocked`): `task claim` and `task assign` refuse a second active task unless the supervisor passes `--override` (which is recorded in the audit log).
 
-JSON receipts for `task create`, `task assign`, `task list`, `spawn` (including preflight errors), `done`, `verdict`, `land`, and `status` omit `spec`/`result` bodies by default (emitting `spec_bytes`/`result_bytes` when present) so supervisor context stays thin. Use `ORCHERD task show <task_id> --json` (or `--full`) when you need the full bodies.
+All task-bearing `--json` receipts (`task create|assign|list|claim|update|reopen`, `spawn` including preflight errors, `done`, `verdict`, `land`, `status`, `freeze`, `unfreeze`) omit `spec`/`result` bodies by default (emitting `spec_bytes`/`result_bytes` when present) so supervisor context stays thin. Use `ORCHERD task show <task_id> --json` (or `--full`) when you need the full bodies.
 
 On every supervisor wake:
 1. Run `ORCHERD inbox` to process completions, verdicts, questions, and escalations.

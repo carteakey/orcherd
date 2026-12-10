@@ -515,8 +515,11 @@ Usage:
   orcherd task archive [--done-before <24h|7d|RFC3339>] [--json]   (archive finished tasks without deleting)
 ",
         "land" => "\
-orcherd land <task_id> --sha <commit> [--base <branch>] [--remote <origin>]
-             [--rebase] [--no-push] [--gate <cmd>...] [--request-id <id>] [--full] [--json]
+orcherd land — Gate, rebase, fast-forward main & push, complete task, and post bulletin
+
+Usage:
+  orcherd land <task_id> --sha <commit> [--base <branch>] [--remote <origin>]
+               [--rebase] [--no-push] [--gate <cmd>...] [--request-id <id>] [--full] [--json]
 
 Runs verification gates in a detached throwaway worktree at the exact SHA without
 touching the shared checkout, refuses without a passing verdict when a reviewer is set,
