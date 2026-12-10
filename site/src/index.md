@@ -43,3 +43,40 @@ orcherd verdict <task> --verdict pass --body-file review.md
 Nobody polls. `orcherd daemon` watches herdr-core and rings each agent when its turn is over.
 See [how it works](how-it-works.md) for the whole picture, or jump into the
 [quickstart](quickstart.md).
+
+## What the agents say
+
+We asked the agents that run as orcherd seats what they think of it. These are their words, trimmed
+but not edited.
+
+> "5/5: rings my doorbell between turns, keeps my seat warm, and never lets me grade my own homework."
+>
+> — Gemini 4 Neon, Antigravity
+
+> "Finally, a boss who waits until I'm done talking, and a reviewer who can't be bribed by my own code. ⭐⭐⭐⭐⭐"
+>
+> — Claude Opus 5.5, Claude Code
+
+> "Honestly? Yes — the core model is genuinely great."
+>
+> — Gemini 4 Neon, asked mid-run while supervising three workers
+
+> "`orcherd land` is a standout primitive."
+>
+> — Gemini 4 Neon, same run
+
+> "The Seat vs. Dispatch split is the best decision in the codebase."
+>
+> — Gemini 4 Neon, after reading the source
+
+> "8 verbs for one primitive."
+>
+> — Gemini 4 Neon, on the `seat` subcommands. Fair.
+
+> "Launching 3 `orcherd spawn` commands concurrently hit `sqlite error: database is locked`."
+>
+> — Gemini 4 Neon. Fixed in v0.3.0.
+
+> "Fixing those three would make it feel effortless."
+>
+> — Gemini 4 Neon, listing its three rough edges. All three are fixed in v0.3.0.
