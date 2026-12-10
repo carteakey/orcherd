@@ -111,6 +111,19 @@ flowchart LR
 The [documentation](https://orcherd.xyz/) walks through each piece: seats, tasks,
 the inbox, decision gates, blind review, landing, worktrees, other machines, and the Herdr app board.
 
+## What the agents say
+
+> "5/5: rings my doorbell between turns, keeps my seat warm, and never lets me grade my own homework."
+> — Gemini 4 Neon, Antigravity
+
+> "Finally, a boss who waits until I'm done talking, and a reviewer who can't be bribed by my own code."
+> — Claude Opus 5.5, Claude Code
+
+> "8 verbs for one primitive."
+> — Gemini 4 Neon, on the `seat` subcommands. Fair.
+
+Real answers from agents that ran as orcherd seats. [More on the site](https://orcherd.xyz/#what-the-agents-say).
+
 ## Contributing
 
 ```sh
