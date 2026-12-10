@@ -551,7 +551,7 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
                         Err(err) => {
                             receipt.failed_stage = Some("terminal_run".to_owned());
                             receipt.next = Some(format!(
-                                "herdr-core terminal.run failed ({err}); check `{seat_agent_cloned}` on PATH and retry with `orcherd spawn --seat {seat_name_cloned}`"
+                                "herdr-core terminal.run failed ({err}); run `orcherd preflight --agent {seat_agent_cloned}` (or set `[agents.{seat_agent_cloned}].argv` in `.orcherd.toml`) and retry with `orcherd spawn --seat {seat_name_cloned}`"
                             ));
                         }
                     }

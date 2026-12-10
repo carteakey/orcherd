@@ -29,6 +29,10 @@ pub(crate) struct ObservedModel {
 /// Whether we know how to read a model line from this harness's startup screen.
 pub(crate) fn harness_names_model(agent: &str) -> bool {
     matches!(AgentKind::lookup(agent), Some(AgentKind::Antigravity))
+        || matches!(
+            AgentKind::lookup(agent),
+            Some(AgentKind::Other(ref name)) if matches!(name.as_str(), "muse" | "pi")
+        )
 }
 
 /// Reads a bounded slice of `terminal`'s screen via `herdr-core` (up to ~20 s) and compares
@@ -187,12 +191,68 @@ fn read_terminal_slice(core: &Core, terminal: &str) -> Option<String> {
 /// Extracts a recognised model line from a harness's startup screen, or `None` when no
 /// recognisable model line is present yet.
 pub(crate) fn extract_observed_model(agent: &str, raw_screen: &str) -> Option<ObservedModel> {
-    if !harness_names_model(agent) {
-        return None;
-    }
+    let kind = AgentKind::lookup(agent)?;
     let clean = strip_ansi(raw_screen);
     let lines: Vec<&str> = clean.lines().collect();
-    extract_antigravity_model(&lines)
+    match kind {
+        AgentKind::Antigravity => extract_antigravity_model(&lines),
+        AgentKind::Other(ref name) if name == "muse" => extract_muse_model(&lines),
+        AgentKind::Other(ref name) if name == "pi" => extract_pi_model(&lines),
+        _ => None,
+    }
+}
+
+fn extract_muse_model(lines: &[&str]) -> Option<ObservedModel> {
+    for line in lines.iter().rev() {
+        let trimmed = line.trim();
+        let parts: Vec<&str> = trimmed.split('·').map(str::trim).collect();
+        if parts.len() < 3 {
+            continue;
+        }
+        let model = parts[0];
+        let effort = parts[1].to_ascii_lowercase();
+        let path_part = parts[2];
+        let known_effort = matches!(
+            effort.as_str(),
+            "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra" | "auto"
+        );
+        let looks_like_path = path_part.starts_with('/')
+            || path_part.starts_with("~/")
+            || path_part.contains('/')
+            || path_part.contains('\\');
+        if known_effort && looks_like_path && !model.is_empty() && !model.contains(' ') {
+            return Some(ObservedModel {
+                line: trimmed.to_owned(),
+                model: model.to_owned(),
+            });
+        }
+    }
+    None
+}
+
+fn extract_pi_model(lines: &[&str]) -> Option<ObservedModel> {
+    for line in lines.iter().rev() {
+        let Some(widget) = line.rsplit("  ").find(|part| !part.trim().is_empty()) else {
+            continue;
+        };
+        let widget = widget.trim();
+        let Some((model_raw, thinking_raw)) = widget.split_once('•') else {
+            continue;
+        };
+        let model = model_raw.trim();
+        let thinking = thinking_raw.trim().to_ascii_lowercase();
+        let known_thinking = matches!(
+            thinking.as_str(),
+            "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
+        );
+        if known_thinking && !model.is_empty() {
+            return Some(ObservedModel {
+                line: widget.to_owned(),
+                model: format!("{model} {thinking}"),
+            });
+        }
+    }
+    None
 }
 
 fn extract_antigravity_model(lines: &[&str]) -> Option<ObservedModel> {
@@ -305,6 +365,20 @@ fn looks_like_model_name(text: &str) -> bool {
 /// For example, `gemini-4-neon-high` matches `Gemini 4 Neon (High)` and `Gemini 4 Neon · high`,
 /// while rejecting `Claude Opus 5.5`, `Gemini 4 Neon (Low)`, or `Gemini 4 Flash (High)`.
 pub(crate) fn model_matches(requested: &str, observed: &str) -> bool {
+    if model_matches_inner(requested, observed) {
+        return true;
+    }
+    // Harnesses like `pi` take `provider/model` on `--model` while displaying `model` in the UI.
+    if let Some((_, model_id)) = requested.split_once('/')
+        && !model_id.trim().is_empty()
+        && model_matches_inner(model_id, observed)
+    {
+        return true;
+    }
+    false
+}
+
+fn model_matches_inner(requested: &str, observed: &str) -> bool {
     let mut req = tokenize_model(requested);
     let obs = tokenize_model(observed);
     if req.is_empty() || obs.is_empty() {

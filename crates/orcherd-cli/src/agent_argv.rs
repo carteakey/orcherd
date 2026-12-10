@@ -22,15 +22,31 @@ pub(crate) fn build_agent_argv(
         argv.push(m.to_owned());
     }
     if let Some(r) = resume {
-        let is_agy = argv
-            .first()
-            .is_some_and(|bin| AgentKind::lookup(bin) == Some(AgentKind::Antigravity));
-        if is_agy && r == "latest" {
-            argv.push("--continue".to_owned());
-        } else {
-            argv.push("--resume".to_owned());
-            if r != "latest" {
-                argv.push(r.to_owned());
+        match argv.first().and_then(|bin| AgentKind::lookup(bin)) {
+            Some(AgentKind::Antigravity) if r == "latest" => {
+                argv.push("--continue".to_owned());
+            }
+            Some(AgentKind::Other(name)) if name == "pi" => {
+                if r == "latest" {
+                    argv.push("--continue".to_owned());
+                } else {
+                    argv.push("--session".to_owned());
+                    argv.push(r.to_owned());
+                }
+            }
+            Some(AgentKind::Other(name)) if name == "muse" => {
+                argv.push("resume".to_owned());
+                if r == "latest" {
+                    argv.push("--last".to_owned());
+                } else {
+                    argv.push(r.to_owned());
+                }
+            }
+            _ => {
+                argv.push("--resume".to_owned());
+                if r != "latest" {
+                    argv.push(r.to_owned());
+                }
             }
         }
     }
@@ -60,6 +76,9 @@ fn builtin_base_argv(agent: &str) -> Vec<String> {
     match agent {
         "antigravity" | "agy" | "antigravity-cli" | "antigravity_cli" => {
             vec!["agy".to_owned(), "--dangerously-skip-permissions".to_owned()]
+        }
+        "muse" | "muse-code" | "muse_code" => {
+            vec!["muse".to_owned(), "--yolo".to_owned()]
         }
         other => vec![other.to_owned()],
     }

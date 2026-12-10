@@ -87,3 +87,40 @@ fn concurrent_writers_on_one_store_file_all_succeed() {
         .unwrap();
     assert_eq!(tasks, (WRITERS * OPS_EACH) as i64);
 }
+
+#[test]
+fn concurrent_store_open_on_fresh_db_all_succeed() {
+    const OPENERS: usize = 8;
+
+    let dir = tempdir().unwrap();
+    let db = dir.path().join("fresh.sqlite3");
+    let barrier = Barrier::new(OPENERS);
+
+    let failures: Vec<String> = thread::scope(|scope| {
+        let handles: Vec<_> = (0..OPENERS)
+            .map(|_| {
+                let (db, barrier) = (&db, &barrier);
+                scope.spawn(move || {
+                    barrier.wait();
+                    Store::open(db).err().map(|e| e.to_string())
+                })
+            })
+            .collect();
+        handles.into_iter().filter_map(|h| h.join().unwrap()).collect()
+    });
+
+    assert!(
+        failures.is_empty(),
+        "{} opens failed: {:?}",
+        failures.len(),
+        &failures[..failures.len().min(3)]
+    );
+    let store = Store::open(&db).unwrap();
+    let ver = crate::schema::read_user_version(store.connection()).unwrap();
+    assert_eq!(ver, crate::schema::SCHEMA_VERSION);
+    let journal_mode: String = store
+        .connection()
+        .query_row("PRAGMA journal_mode;", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(journal_mode.to_ascii_lowercase(), "wal");
+}

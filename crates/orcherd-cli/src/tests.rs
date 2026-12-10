@@ -466,6 +466,22 @@ fn orcherd_toml_agent_argv_overrides_base_and_appends_model_and_resume() {
         build_agent_argv("codex", None, None, &empty_cfg.agents),
         ["codex"]
     );
+    assert_eq!(
+        build_agent_argv("muse", Some("muse-ember-1.1"), Some("latest"), &empty_cfg.agents),
+        ["muse", "--yolo", "--model", "muse-ember-1.1", "resume", "--last"]
+    );
+    assert_eq!(
+        build_agent_argv("muse-code", None, Some("sess-9"), &empty_cfg.agents),
+        ["muse", "--yolo", "resume", "sess-9"]
+    );
+    assert_eq!(
+        build_agent_argv("pi", Some("llama-swap/qwen4-35b-a3b"), Some("latest"), &empty_cfg.agents),
+        ["pi", "--model", "llama-swap/qwen4-35b-a3b", "--continue"]
+    );
+    assert_eq!(
+        build_agent_argv("pi", None, Some("sess-2"), &empty_cfg.agents),
+        ["pi", "--session", "sess-2"]
+    );
 
     fs::write(
         tmp.path().join(".orcherd.toml"),
@@ -710,6 +726,29 @@ fn model_matcher_handles_display_names_and_rejects_mismatches() {
     // Unrecognisable screen and other harnesses return None.
     assert!(extract_observed_model("antigravity", "Loading...\n> ").is_none());
     assert!(extract_observed_model("claude", "Claude Code v2.1.50\nOpus 4.6 · Claude Max\n").is_none());
+
+    // Muse Code footer bar extraction & matching.
+    let muse_screen = "\
+  Muse Code 1.4.28\n\
+  Skills: 75 loaded\n\
+❯\n\
+  muse-ember-1.1 · max · /tmp/orcherd-harness-test/repo · YOLO\n";
+    let muse_obs = extract_observed_model("muse", muse_screen).unwrap();
+    assert_eq!(muse_obs.model, "muse-ember-1.1");
+    assert!(model_matches("muse-ember-1.1", &muse_obs.model));
+    assert!(!model_matches("muse-spark-1.3", &muse_obs.model));
+
+    // Pi footer status bar extraction & provider/model matching.
+    let pi_screen = "\
+ ▀▀█  v1.5.0\n\
+/tmp/orcherd-harness-test/repo (main)\n\
+0.0%/262k (auto)                                  qwen4-35b-a3b • high\n";
+    let pi_obs = extract_observed_model("pi", pi_screen).unwrap();
+    assert_eq!(pi_obs.line, "qwen4-35b-a3b • high");
+    assert!(model_matches("llama-swap/qwen4-35b-a3b", &pi_obs.model));
+    assert!(model_matches("llama-swap/qwen4-35b-a3b:high", &pi_obs.model));
+    assert!(!model_matches("llama-swap/inkling-2-mini", &pi_obs.model));
+    assert!(!model_matches("llama-swap/qwen4-35b-a3b:low", &pi_obs.model));
 }
 
 #[test]

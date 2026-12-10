@@ -10,8 +10,8 @@ description: >-
   workers for those. Also use when a `[Orcherd]` doorbell notification arrives,
   when you are a spawned seat or dispatched worker (`ORCHERD_SEAT` or a prompt
   with Task, Seat, and Dispatch IDs: inbox, ask, done, verdict), or when work
-  needs a different agent CLI (Claude, Codex, ZCode, OpenCode, Antigravity) or
-  its own child worktree. Unless the user asks for Orcherd team workers or a
+  needs a different agent CLI (Claude, Codex, ZCode, OpenCode, Antigravity, Pi,
+  Muse) or its own child worktree. Unless the user asks for Orcherd team workers
   named agent seat, searches, reads, and local research in your workspace stay
   with your own subagents.
 ---

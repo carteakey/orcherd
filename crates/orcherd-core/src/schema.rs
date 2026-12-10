@@ -1,6 +1,8 @@
 //! SQLite WAL initialization, `PRAGMA user_version` guard, and schema DDL (`SPEC.md` §4).
 
-use rusqlite::Connection;
+use std::{thread, time::Duration};
+
+use rusqlite::{Connection, ErrorCode, Transaction, TransactionBehavior};
 
 use crate::error::{Error, Result};
 
@@ -213,12 +215,49 @@ pub fn read_user_version(conn: &Connection) -> Result<u32> {
     Ok(version)
 }
 
+fn is_sqlite_busy(err: &rusqlite::Error) -> bool {
+    matches!(
+        err,
+        rusqlite::Error::SqliteFailure(code, _)
+            if matches!(code.code, ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
+    )
+}
+
+/// Switches a file-backed database to WAL mode, retrying brief `SQLITE_BUSY` races when
+/// multiple processes open a brand-new store simultaneously.
+fn enable_wal(conn: &Connection) -> Result<()> {
+    const MAX_ATTEMPTS: usize = 50;
+    for attempt in 0..MAX_ATTEMPTS {
+        let backoff = Duration::from_millis((attempt as u64 + 1) * 5).min(Duration::from_millis(50));
+        match conn.query_row("PRAGMA journal_mode;", [], |row| row.get::<_, String>(0)) {
+            Ok(mode) if mode.eq_ignore_ascii_case("wal") || mode.eq_ignore_ascii_case("memory") => {
+                return Ok(());
+            }
+            Ok(_) => {}
+            Err(err) if is_sqlite_busy(&err) && attempt + 1 < MAX_ATTEMPTS => {
+                thread::sleep(backoff);
+                continue;
+            }
+            Err(err) => return Err(err.into()),
+        }
+        match conn.execute_batch("PRAGMA journal_mode = WAL;") {
+            Ok(()) => return Ok(()),
+            Err(err) if is_sqlite_busy(&err) && attempt + 1 < MAX_ATTEMPTS => {
+                thread::sleep(backoff);
+            }
+            Err(err) => return Err(err.into()),
+        }
+    }
+    Ok(())
+}
+
 /// Configure WAL pragmas, verify `user_version <= SCHEMA_VERSION`, and apply schema migrations.
 pub fn init_schema(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "PRAGMA busy_timeout = 5000;\n\
          PRAGMA foreign_keys = ON;",
     )?;
+    enable_wal(conn)?;
 
     let found = read_user_version(conn)?;
     if found > SCHEMA_VERSION {
@@ -227,24 +266,38 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             supported: SCHEMA_VERSION,
         });
     }
+    if found == SCHEMA_VERSION {
+        return Ok(());
+    }
 
-    conn.execute_batch("PRAGMA journal_mode = WAL;")?;
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    let found = read_user_version(&tx)?;
+    if found > SCHEMA_VERSION {
+        return Err(Error::SchemaTooNew {
+            found,
+            supported: SCHEMA_VERSION,
+        });
+    }
+    if found == SCHEMA_VERSION {
+        tx.commit()?;
+        return Ok(());
+    }
 
     if found < 1 {
-        conn.execute_batch(SCHEMA_V1_DDL)?;
+        tx.execute_batch(SCHEMA_V1_DDL)?;
     }
     if found < 2 {
         // v2: why a team is frozen (`orcherd freeze`), shown to every caller it refuses.
-        add_column_if_missing(conn, "teams", "paused_reason", "TEXT")?;
+        add_column_if_missing(&tx, "teams", "paused_reason", "TEXT")?;
     }
     if found < 3 {
         // v3: scope `mutation_receipts` by `team_id` so `--request-id` never collides across teams.
-        migrate_v3_mutation_receipts(conn)?;
+        migrate_v3_mutation_receipts(&tx)?;
     }
     if found < 4 {
         // v4: task priority (P0..P3, default P2) for mechanical priority-then-age ordering (#3).
         add_column_if_missing(
-            conn,
+            &tx,
             "tasks",
             "priority",
             "TEXT NOT NULL DEFAULT 'P2' CHECK(priority IN ('P0', 'P1', 'P2', 'P3'))",
@@ -253,10 +306,10 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
     if found < 5 {
         // v5: non-destructive archiving for finished tasks & old bulletin posts, plus
         // per-seat bulletin read cursor for live default reads (#2).
-        add_column_if_missing(conn, "tasks", "archived_at", "TEXT")?;
-        add_column_if_missing(conn, "bulletin", "archived_at", "TEXT")?;
+        add_column_if_missing(&tx, "tasks", "archived_at", "TEXT")?;
+        add_column_if_missing(&tx, "bulletin", "archived_at", "TEXT")?;
         add_column_if_missing(
-            conn,
+            &tx,
             "seats",
             "bulletin_read_seq",
             "INTEGER NOT NULL DEFAULT 0",
@@ -264,15 +317,15 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
     }
     if found < 6 {
         // v6: per-task time/token budgets and active start timestamp (#4).
-        add_column_if_missing(conn, "tasks", "budget_minutes", "INTEGER")?;
-        add_column_if_missing(conn, "tasks", "budget_tokens", "INTEGER")?;
-        add_column_if_missing(conn, "tasks", "started_at", "TEXT")?;
+        add_column_if_missing(&tx, "tasks", "budget_minutes", "INTEGER")?;
+        add_column_if_missing(&tx, "tasks", "budget_tokens", "INTEGER")?;
+        add_column_if_missing(&tx, "tasks", "started_at", "TEXT")?;
     }
     if found < 7 {
         // v7: per-task verification gate commands and passing-verdict flag for `orcherd land` (#5).
-        add_column_if_missing(conn, "tasks", "gates", "TEXT NOT NULL DEFAULT '[]'")?;
+        add_column_if_missing(&tx, "tasks", "gates", "TEXT NOT NULL DEFAULT '[]'")?;
         add_column_if_missing(
-            conn,
+            &tx,
             "tasks",
             "passed_verdict",
             "INTEGER NOT NULL DEFAULT 0",
@@ -280,11 +333,10 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
     }
     if found < 8 {
         // v8: allow `'peer'` in `seats.role` for lightweight remote/non-seat peer registration (#21).
-        migrate_v8_seats_peer_role(conn)?;
+        migrate_v8_seats_peer_role(&tx)?;
     }
-    if found < SCHEMA_VERSION {
-        conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
-    }
+    tx.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
+    tx.commit()?;
 
     Ok(())
 }
@@ -318,10 +370,9 @@ CREATE TABLE mutation_receipts_v3 (
 "#;
 
 fn migrate_v3_mutation_receipts(conn: &Connection) -> Result<()> {
-    let tx = conn.unchecked_transaction()?;
-    tx.execute_batch(MUTATION_RECEIPTS_V3_DDL)?;
+    conn.execute_batch(MUTATION_RECEIPTS_V3_DDL)?;
     let existing: Vec<(String, String, String, String, String, String, String)> = {
-        let mut stmt = tx.prepare(
+        let mut stmt = conn.prepare(
             "SELECT caller_id, request_id, op, payload_hash, state, receipt_json, created_at FROM mutation_receipts",
         )?;
         stmt.query_map([], |row| {
@@ -338,7 +389,7 @@ fn migrate_v3_mutation_receipts(conn: &Connection) -> Result<()> {
         .collect::<rusqlite::Result<Vec<_>>>()?
     };
     {
-        let mut insert = tx.prepare(
+        let mut insert = conn.prepare(
             "INSERT OR REPLACE INTO mutation_receipts_v3 \
              (team_id, caller_id, request_id, op, payload_hash, state, receipt_json, created_at) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
@@ -364,11 +415,10 @@ fn migrate_v3_mutation_receipts(conn: &Connection) -> Result<()> {
             ])?;
         }
     }
-    tx.execute_batch(
+    conn.execute_batch(
         "DROP TABLE mutation_receipts;\n\
          ALTER TABLE mutation_receipts_v3 RENAME TO mutation_receipts;",
     )?;
-    tx.commit()?;
     Ok(())
 }
 
@@ -410,9 +460,8 @@ fn migrate_v8_seats_peer_role(conn: &Connection) -> Result<()> {
     if ddl.contains("'peer'") {
         return Ok(());
     }
-    let tx = conn.unchecked_transaction()?;
-    tx.execute_batch(SEATS_V8_DDL)?;
-    tx.execute_batch(
+    conn.execute_batch(SEATS_V8_DDL)?;
+    conn.execute_batch(
         "INSERT INTO seats_v8 \
          (team_id, seat_id, name, role, agent, model, account, effort, \
           address_kind, address_machine, address_terminal, worktree_path, branch, \
@@ -426,6 +475,5 @@ fn migrate_v8_seats_peer_role(conn: &Connection) -> Result<()> {
          DROP TABLE seats;\n\
          ALTER TABLE seats_v8 RENAME TO seats;",
     )?;
-    tx.commit()?;
     Ok(())
 }

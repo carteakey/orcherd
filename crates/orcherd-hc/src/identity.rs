@@ -72,12 +72,15 @@ impl AgentKind {
     /// The agent behind `name`: a reported app such as `claude-code`, or a
     /// program such as `/usr/local/bin/zcode` or `codex.exe`.
     pub fn lookup(name: &str) -> Option<Self> {
-        Some(match base(name).to_ascii_lowercase().as_str() {
+        let normalized = base(name).to_ascii_lowercase();
+        Some(match normalized.as_str() {
             "claude" | "claude-code" => Self::Claude,
             "zcode" | "z-code" => Self::Zcode,
             "codex" => Self::Codex,
             "opencode" | "opencode2" | "open-code" => Self::Opencode,
             "agy" | "antigravity" | "antigravity-cli" | "antigravity_cli" => Self::Antigravity,
+            "muse" | "muse-code" | "muse_code" => Self::Other("muse".to_owned()),
+            s if s.starts_with("muse-bin-") => Self::Other("muse".to_owned()),
             "pi" => Self::Other("pi".to_owned()),
             "omp" => Self::Other("omp".to_owned()),
             "copilot" | "github-copilot" | "ghcs" => Self::Other("copilot".to_owned()),
@@ -268,8 +271,10 @@ fn package(script: &str) -> Option<AgentKind> {
     let script = script.replace('\\', "/");
     let packages: &[(&str, AgentKind)] = &[
         ("@anthropic-ai/claude-code", AgentKind::Claude),
+        ("@earendil-works/pi-coding-agent", AgentKind::Other("pi".to_owned())),
         ("@github/copilot", AgentKind::Other("copilot".to_owned())),
         ("@letta-ai/letta-code", AgentKind::Other("letta".to_owned())),
+        ("@mariozechner/pi-coding-agent", AgentKind::Other("pi".to_owned())),
         ("@openai/codex", AgentKind::Codex),
         ("@qwen-code/qwen-code", AgentKind::Other("qwen".to_owned())),
         ("mastracode", AgentKind::Other("mastracode".to_owned())),
@@ -321,4 +326,70 @@ fn safe_text(text: &str, limit: usize) -> String {
         .take(limit)
         .filter(|c| !unsafe_char(*c))
         .collect()
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn identifies_muse_and_node_wrapped_pi() {
+        assert_eq!(
+            identify_argv(
+                "muse-bin-1.4.28",
+                &["/home/u/.local/bin/muse-bin-1.4.28-R10562.1".into()]
+            ),
+            Some(AgentKind::Other("muse".to_owned()))
+        );
+        assert_eq!(
+            identify_argv("muse-bin-1.4.28", &[]),
+            Some(AgentKind::Other("muse".to_owned()))
+        );
+        assert_eq!(
+            identify_argv(
+                "node",
+                &[
+                    "node".into(),
+                    "/home/u/.nvm/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js"
+                        .into()
+                ]
+            ),
+            Some(AgentKind::Other("pi".to_owned()))
+        );
+
+        let muse: Terminal = serde_json::from_value(json!({
+            "address": "t1",
+            "state": "live",
+            "argv": ["/home/u/.local/bin/muse", "--yolo"],
+            "pid": 100,
+            "foreground": {
+                "pid": 100,
+                "name": "muse-bin-1.4.28",
+                "argv": ["/home/u/.local/bin/muse-bin-1.4.28-R10562.1", "--yolo"],
+                "cwd": ""
+            },
+            "status": {"state": "done", "app": "muse"}
+        }))
+        .unwrap();
+        assert!(agent_in_front(&muse, "muse"));
+        assert!(agent_in_front(&muse, "muse-code"));
+
+        let pi: Terminal = serde_json::from_value(json!({
+            "address": "t1",
+            "state": "live",
+            "argv": ["pi"],
+            "pid": 100,
+            "foreground": {
+                "pid": 100,
+                "name": "node",
+                "argv": ["node", "/usr/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js"],
+                "cwd": ""
+            },
+            "status": {"state": "idle", "app": "pi"}
+        }))
+        .unwrap();
+        assert!(agent_in_front(&pi, "pi"));
+    }
 }
