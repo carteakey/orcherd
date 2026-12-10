@@ -33,8 +33,13 @@ pub fn print_value<T: Serialize>(value: &T, json: bool, human: impl FnOnce(&T) -
 }
 
 pub fn format_receipt(receipt: &Receipt, json: bool) -> String {
+    format_receipt_with_full(receipt, json, false)
+}
+
+pub fn format_receipt_with_full(receipt: &Receipt, json: bool, full: bool) -> String {
     if json {
-        return serde_json::to_string_pretty(receipt).unwrap_or_else(|_| "{}".to_owned());
+        let val = receipt_json_value(receipt, full);
+        return serde_json::to_string_pretty(&val).unwrap_or_else(|_| "{}".to_owned());
     }
 
     let mut out = String::new();
@@ -352,6 +357,70 @@ pub fn format_receipt(receipt: &Receipt, json: bool) -> String {
     out.trim_end().to_owned()
 }
 
+/// Serializes `receipt` to a JSON `Value`, dropping task `spec`/`result` bodies by
+/// default (replacing them with `spec_bytes`/`result_bytes`) unless `full` is true.
+pub fn receipt_json_value(receipt: &Receipt, full: bool) -> serde_json::Value {
+    let Ok(mut val) = serde_json::to_value(receipt) else {
+        return serde_json::json!({});
+    };
+    if !full {
+        compact_receipt_value(&mut val);
+    }
+    val
+}
+
+fn compact_receipt_value(receipt_val: &mut serde_json::Value) {
+    let Some(data_obj) = receipt_val.get_mut("data").and_then(|d| d.as_object_mut()) else {
+        return;
+    };
+    let kind = data_obj
+        .get("kind")
+        .and_then(|k| k.as_str())
+        .map(str::to_owned);
+    let Some(val) = data_obj.get_mut("value") else {
+        return;
+    };
+    match kind.as_deref() {
+        Some("task") => compact_task_object(val),
+        Some("tasks") => {
+            if let Some(items) = val.as_array_mut() {
+                for item in items {
+                    compact_task_object(item);
+                }
+            }
+        }
+        Some("team_status") => {
+            if let Some(tasks) = val.get_mut("tasks").and_then(|t| t.as_array_mut()) {
+                for item in tasks {
+                    compact_task_object(item);
+                }
+            }
+        }
+        Some("spawn_prepared" | "done_result" | "verdict_result" | "land_result") => {
+            if let Some(task) = val.get_mut("task") {
+                compact_task_object(task);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn compact_task_object(task_val: &mut serde_json::Value) {
+    let Some(map) = task_val.as_object_mut() else {
+        return;
+    };
+    if let Some(spec) = map.remove("spec")
+        && let Some(s) = spec.as_str()
+    {
+        map.insert("spec_bytes".to_owned(), serde_json::json!(s.len()));
+    }
+    if let Some(result) = map.remove("result")
+        && let Some(s) = result.as_str()
+    {
+        map.insert("result_bytes".to_owned(), serde_json::json!(s.len()));
+    }
+}
+
 fn format_task_budget(task: &Task, now_utc: chrono::DateTime<chrono::Utc>) -> String {
     let mut parts = Vec::new();
     if let Some(limit) = task.budget_minutes {
@@ -394,6 +463,11 @@ orcherd init — Initialize a team in the current repository
 
 Usage: orcherd init [--name <name>] [--template <review-crew|studio-crew|small>] [--goal <text>] [--workspace-root <dir>] [--json]
 ",
+        "status" => "\
+orcherd status — Show team roster, tasks, dispatches, and pending gates
+
+Usage: orcherd status [--full] [--json]
+",
         "spawn" | "worker-start" => "\
 orcherd spawn — Start or reuse a persistent seat on a task
 
@@ -401,7 +475,7 @@ Usage: orcherd spawn --seat <name> [--role <supervisor|reviewer|planner|worker>]
                      [--agent <id>] [--model <id>] [--account <id>] [--effort <low|medium|high|xhigh>]
                      [--worktree <current|new-child|new-top-level|path:DIR>] [--base-branch <ref>]
                      [--on <hc_machine>] [--task <task_id>] [--spec-file <path>] [--title <text>]
-                     [--keep-open] [--resume [<session_id>]] [--retry-of <dispatch_id>] [--no-launch] [--no-ui] [--no-parent] [--json]
+                     [--keep-open] [--resume [<session_id>]] [--retry-of <dispatch_id>] [--no-launch] [--no-ui] [--no-parent] [--full] [--json]
 ",
         "seat" => "\
 orcherd seat — Manage persistent seats and their herdr-core terminals
@@ -431,13 +505,13 @@ Roster (human-approval gated):
 orcherd task — Manage the Task Board and DAG dependencies
 
 Usage:
-  orcherd task create --spec-file <path> [--title <text>] [--priority <P0|P1|P2|P3>] [--budget-minutes <n>] [--budget-tokens <n>] [--gate <cmd>...] [--deps <id,id>] [--assign <seat>] [--reviewer <seat>] [--issue <ref>] [--json]
-  orcherd task list [--status <pending|ready|assigned|in_progress|blocked|review|completed|failed|cancelled|all>] [--ready] [--all] [--archived] [--json]
+  orcherd task create --spec-file <path> [--title <text>] [--priority <P0|P1|P2|P3>] [--budget-minutes <n>] [--budget-tokens <n>] [--gate <cmd>...] [--deps <id,id>] [--assign <seat>] [--reviewer <seat>] [--issue <ref>] [--full] [--json]
+  orcherd task list [--status <pending|ready|assigned|in_progress|blocked|review|completed|failed|cancelled|all>] [--ready] [--all] [--archived] [--full] [--json]
   orcherd task show <task_id> [--json]
-  orcherd task assign <task_id> --to <seat> [--reviewer <seat>] [--spec-file <path>] [--override] [--json]
-  orcherd task claim <task_id> [--override] [--json]
-  orcherd task update <task_id> [--status <status>] [--priority <P0|P1|P2|P3>] [--json]
-  orcherd task reopen <task_id> --spec-file <path> [--json]   (another round for the same assignee; keeps the review round)
+  orcherd task assign <task_id> --to <seat> [--reviewer <seat>] [--spec-file <path>] [--override] [--full] [--json]
+  orcherd task claim <task_id> [--override] [--full] [--json]
+  orcherd task update <task_id> [--status <status>] [--priority <P0|P1|P2|P3>] [--full] [--json]
+  orcherd task reopen <task_id> --spec-file <path> [--full] [--json]   (another round for the same assignee; keeps the review round)
   orcherd task archive [--done-before <24h|7d|RFC3339>] [--json]   (archive finished tasks without deleting)
 ",
         "land" => "\
@@ -445,7 +519,7 @@ orcherd land — Gate, rebase, fast-forward main & push, complete task, and post
 
 Usage:
   orcherd land <task_id> --sha <commit> [--base <branch>] [--remote <origin>]
-               [--rebase] [--no-push] [--gate <cmd>...] [--request-id <id>] [--json]
+               [--rebase] [--no-push] [--gate <cmd>...] [--request-id <id>] [--full] [--json]
 
 Runs verification gates in a detached throwaway worktree at the exact SHA without
 touching the shared checkout, refuses without a passing verdict when a reviewer is set,

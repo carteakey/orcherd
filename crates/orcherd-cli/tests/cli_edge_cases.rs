@@ -104,9 +104,16 @@ fn global_flags_do_not_hijack_option_values_end_to_end() {
     assert_eq!(ask_json["data"]["value"]["question"].as_str(), Some("-V"));
 
     // `task create --title -V --spec -h --json` must preserve both `-V` and `-h` as values.
+    // Default receipts omit `spec` (emitting `spec_bytes`); `task show` returns the full body.
     let task = run_cli(&state_dir, &repo, &["task", "create", "--title", "-V", "--spec", "-h", "--json"], &[]);
     assert!(task.status.success(), "stderr={}", String::from_utf8_lossy(&task.stderr));
     let task_json: serde_json::Value = serde_json::from_slice(&task.stdout).unwrap();
     assert_eq!(task_json["data"]["value"]["title"].as_str(), Some("-V"));
-    assert_eq!(task_json["data"]["value"]["spec"].as_str(), Some("-h"));
+    assert!(task_json["data"]["value"].get("spec").is_none());
+    assert_eq!(task_json["data"]["value"]["spec_bytes"].as_u64(), Some(2));
+    let task_id = task_json["data"]["value"]["task_id"].as_str().unwrap();
+    let shown = run_cli(&state_dir, &repo, &["task", "show", task_id, "--json"], &[]);
+    assert!(shown.status.success());
+    let shown_json: serde_json::Value = serde_json::from_slice(&shown.stdout).unwrap();
+    assert_eq!(shown_json["data"]["value"]["spec"].as_str(), Some("-h"));
 }

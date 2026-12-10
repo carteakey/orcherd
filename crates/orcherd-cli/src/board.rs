@@ -5,7 +5,7 @@ use crate::{
         GlobalFlags, execute_op, parse_list_arg, read_optional_file_or_inline,
         read_required_file_or_inline, req_val, run_op_raw,
     },
-    output::{format_receipt, print_value},
+    output::{format_receipt_with_full, print_value},
 };
 use orcherd_core::{
     Address, Confidence, DoneOutcome, GateStatus, Op, PostKind, Receipt, ReceiptData,
@@ -172,7 +172,10 @@ pub fn handle_seat(args: &[String], global: &GlobalFlags) -> Result<i32, String>
                 };
                 let _ = crate::freeze::interrupt_working_seats(std::iter::once((s.name.clone(), addr)));
             }
-            outln!("{}", format_receipt(&receipt, global.json));
+            outln!(
+                "{}",
+                format_receipt_with_full(&receipt, global.json, global.full)
+            );
             Ok(0)
         }
         "resume" => {
@@ -197,7 +200,10 @@ pub fn handle_seat(args: &[String], global: &GlobalFlags) -> Result<i32, String>
                     );
                 }
             }
-            outln!("{}", format_receipt(&receipt, global.json));
+            outln!(
+                "{}",
+                format_receipt_with_full(&receipt, global.json, global.full)
+            );
             Ok(0)
         }
         "register" => {
@@ -295,7 +301,10 @@ fn stop_or_release_seat(op: Op, global: &GlobalFlags) -> Result<i32, String> {
         },
     )?;
     let failed = receipt.failed_stage.is_some();
-    outln!("{}", format_receipt(&receipt, global.json));
+    outln!(
+        "{}",
+        format_receipt_with_full(&receipt, global.json, global.full)
+    );
     Ok(if failed { 1 } else { 0 })
 }
 

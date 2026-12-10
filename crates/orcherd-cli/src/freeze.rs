@@ -5,7 +5,7 @@
 //! a busy agent reads it minutes later.
 
 use crate::cli::{GlobalFlags, read_optional_file_or_inline, req_val, run_op_raw};
-use crate::output::print_value;
+use crate::output::{print_value, receipt_json_value};
 use orcherd_core::{Address, Op, ReceiptData};
 use orcherd_hc::{Core, Endpoint, new_command, wire::StatusState};
 use std::{path::PathBuf, process::Stdio};
@@ -47,18 +47,25 @@ pub fn handle_freeze(args: &[String], global: &GlobalFlags) -> Result<i32, Strin
         ),
         _ => Vec::new(),
     };
-    print_value(&FreezeReport { receipt: &receipt, interrupted: &interrupted }, global.json, |r| {
-        let team = match &r.receipt.data {
-            ReceiptData::TeamStatus(p) => p.team.name.clone(),
-            _ => r.receipt.team_id.clone(),
-        };
-        let stopped = if r.interrupted.is_empty() {
-            "No seat was mid-turn.".to_owned()
-        } else {
-            format!("Interrupted mid-turn: {}.", r.interrupted.join(", "))
-        };
-        format!("Team `{team}` frozen. Every seat was notified; new spawns, claims and assignments are refused.\n{stopped}\nResume with: orcherd unfreeze")
-    });
+    print_value(
+        &FreezeReport {
+            receipt: receipt_json_value(&receipt, global.full),
+            interrupted: &interrupted,
+        },
+        global.json,
+        |_| {
+            let team = match &receipt.data {
+                ReceiptData::TeamStatus(p) => p.team.name.clone(),
+                _ => receipt.team_id.clone(),
+            };
+            let stopped = if interrupted.is_empty() {
+                "No seat was mid-turn.".to_owned()
+            } else {
+                format!("Interrupted mid-turn: {}.", interrupted.join(", "))
+            };
+            format!("Team `{team}` frozen. Every seat was notified; new spawns, claims and assignments are refused.\n{stopped}\nResume with: orcherd unfreeze")
+        },
+    );
     Ok(0)
 }
 
@@ -67,7 +74,7 @@ pub fn handle_unfreeze(args: &[String], global: &GlobalFlags) -> Result<i32, Str
         return Err(format!("unknown `unfreeze` option `{other}`"));
     }
     let receipt = run_op_raw(Op::Unfreeze, global)?;
-    print_value(&receipt, global.json, |_| {
+    print_value(&receipt_json_value(&receipt, global.full), global.json, |_| {
         "Team unfrozen. Every seat was notified and will be rung to resume.".to_owned()
     });
     Ok(0)
@@ -75,7 +82,7 @@ pub fn handle_unfreeze(args: &[String], global: &GlobalFlags) -> Result<i32, Str
 
 #[derive(serde::Serialize)]
 struct FreezeReport<'a> {
-    receipt: &'a orcherd_core::Receipt,
+    receipt: serde_json::Value,
     interrupted: &'a [String],
 }
 

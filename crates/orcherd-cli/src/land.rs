@@ -10,7 +10,7 @@ use crate::{
         annotate_team_not_found, resolve_actor, resolve_db_path, resolve_state_dir,
         resolve_team_ref,
     },
-    output::format_receipt,
+    output::format_receipt_with_full,
     worktree::{apply_bootstrap_copies, apply_bootstrap_symlinks, load_project_config},
 };
 use orcherd_core::{
@@ -126,7 +126,10 @@ pub fn handle_land(args: &[String], global: &GlobalFlags) -> Result<i32, String>
             .find_cached_receipt(team_ref.as_deref(), &actor, req_id)
             .map_err(|e| annotate_team_not_found(e.to_string(), &state_dir))?
     {
-        outln!("{}", format_receipt(&cached, global.json));
+        outln!(
+            "{}",
+            format_receipt_with_full(&cached, global.json, global.full)
+        );
         return Ok(if cached.failed_stage.is_some() { 1 } else { 0 });
     }
 
@@ -415,7 +418,10 @@ pub fn handle_land(args: &[String], global: &GlobalFlags) -> Result<i32, String>
     if let Some(note) = local_sync_note {
         receipt.next = Some(note);
     }
-    outln!("{}", format_receipt(&receipt, global.json));
+    outln!(
+        "{}",
+        format_receipt_with_full(&receipt, global.json, global.full)
+    );
     Ok(0)
 }
 
@@ -450,7 +456,10 @@ fn emit_failed_land(
         failed_stage: Some(stage.to_owned()),
         data,
     };
-    outln!("{}", format_receipt(&receipt, global.json));
+    outln!(
+        "{}",
+        format_receipt_with_full(&receipt, global.json, global.full)
+    );
     Ok(1)
 }
 

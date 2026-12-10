@@ -9,7 +9,7 @@ use crate::{
         resolve_db_path, resolve_state_dir, resolve_team_ref,
     },
     model_check,
-    output::format_receipt,
+    output::format_receipt_with_full,
     seat_parent, spawn_replay, tunnel,
     worktree::{self, WorktreeSpec},
 };
@@ -609,7 +609,10 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
             _ => warning,
         });
     }
-    outln!("{}", format_receipt(&receipt, global.json));
+    outln!(
+        "{}",
+        format_receipt_with_full(&receipt, global.json, global.full)
+    );
     Ok(if receipt.failed_stage.is_some() { 1 } else { 0 })
 }
 
