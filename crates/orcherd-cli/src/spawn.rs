@@ -262,6 +262,7 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
             rec.and_then(|r| {
                 should_recycle_warm_seat(
                     r,
+                    existing.role,
                     project_cfg.max_warm_turns(),
                     resume_session.is_some(),
                     has_active_dispatch,
@@ -614,17 +615,19 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
 }
 
 /// Returns `Some(turn_count)` when a live warm seat should be recycled fresh
-/// before dispatching a new task: `max_warm_turns` is configured, `--resume`
+/// before dispatching a new task: `max_warm_turns` is configured, the seat is not
+/// a supervisor (#57 — supervisors are long-lived and never recycled), `--resume`
 /// was not requested, the seat has no active dispatch and is not mid-turn
 /// (`Working`), and `rec.turn >= max_warm_turns` (#20).
 pub(crate) fn should_recycle_warm_seat(
     rec: &orcherd_hc::wire::Terminal,
+    role: SeatRole,
     max_warm_turns: Option<u64>,
     resume_requested: bool,
     has_active_dispatch: bool,
 ) -> Option<u64> {
     let limit = max_warm_turns.filter(|&n| n > 0)?;
-    if resume_requested || has_active_dispatch {
+    if role == SeatRole::Supervisor || resume_requested || has_active_dispatch {
         return None;
     }
     if rec

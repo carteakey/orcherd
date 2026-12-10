@@ -582,35 +582,40 @@ fn warm_seat_turn_ceiling_flags_status_and_recycles_only_idle_free_seats() {
     .unwrap();
     assert_eq!(parsed.turn, Some(15));
 
-    // 2. Recycle decision respects ceiling, idle state, --resume, and active dispatch.
+    // 2. Recycle decision respects ceiling, idle state, --resume, active dispatch, and role.
     assert_eq!(
-        crate::spawn::should_recycle_warm_seat(&parsed, Some(12), false, false),
+        crate::spawn::should_recycle_warm_seat(&parsed, SeatRole::Worker, Some(12), false, false),
         Some(15)
     );
     assert_eq!(
-        crate::spawn::should_recycle_warm_seat(&parsed, Some(20), false, false),
+        crate::spawn::should_recycle_warm_seat(&parsed, SeatRole::Worker, Some(20), false, false),
         None
     );
     assert_eq!(
-        crate::spawn::should_recycle_warm_seat(&parsed, None, false, false),
+        crate::spawn::should_recycle_warm_seat(&parsed, SeatRole::Worker, None, false, false),
         None
     );
     assert_eq!(
-        crate::spawn::should_recycle_warm_seat(&parsed, Some(12), true, false),
+        crate::spawn::should_recycle_warm_seat(&parsed, SeatRole::Worker, Some(12), true, false),
         None,
         "--resume must not recycle"
     );
     assert_eq!(
-        crate::spawn::should_recycle_warm_seat(&parsed, Some(12), false, true),
+        crate::spawn::should_recycle_warm_seat(&parsed, SeatRole::Worker, Some(12), false, true),
         None,
         "active dispatch must not recycle"
     );
     let working = make_terminal("t9", Some("antigravity"), StatusState::Working);
     let working_high = Terminal { turn: Some(30), ..working };
     assert_eq!(
-        crate::spawn::should_recycle_warm_seat(&working_high, Some(12), false, false),
+        crate::spawn::should_recycle_warm_seat(&working_high, SeatRole::Worker, Some(12), false, false),
         None,
         "working seat must not recycle mid-turn"
+    );
+    assert_eq!(
+        crate::spawn::should_recycle_warm_seat(&parsed, SeatRole::Supervisor, Some(12), false, false),
+        None,
+        "supervisor seats are never recycled past the ceiling (#57)"
     );
 
     // 3. `orcherd status` formatting surfaces turns and `[RECYCLE]` past max_warm_turns.
@@ -637,12 +642,36 @@ fn warm_seat_turn_ceiling_flags_status_and_recycles_only_idle_free_seats() {
         proj.max_warm_turns = Some(12);
         proj.seat_turns.insert("w1".to_owned(), 15);
         proj.seat_turns.insert("w2".to_owned(), 4);
+        proj.seat_turns.insert("super".to_owned(), 30);
     }
     let formatted = crate::output::format_receipt(&receipt, false);
     assert!(formatted.contains("w1 [worker]"), "missing w1 line: {formatted}");
     assert!(formatted.contains("turns=15/12 [RECYCLE]"), "missing recycle tag: {formatted}");
     assert!(formatted.contains("turns=4/12"), "missing w2 turns: {formatted}");
     assert!(!formatted.contains("turns=4/12 [RECYCLE]"), "w2 must not be flagged: {formatted}");
+
+    // 4. A supervisor seat over the ceiling gets no [RECYCLE] tag (#57), while the
+    // worker seat on the same team still does.
+    let sup_line = formatted
+        .lines()
+        .find(|l| l.trim_start().starts_with("- super "))
+        .unwrap_or_else(|| panic!("missing super line: {formatted}"));
+    assert!(
+        sup_line.contains("super [supervisor]"),
+        "unexpected super line: {sup_line}"
+    );
+    assert!(
+        !sup_line.contains("[RECYCLE]"),
+        "supervisor must not carry a recycle tag: {sup_line}"
+    );
+    assert!(
+        !sup_line.contains("turns=30/12"),
+        "supervisor must not show a max_warm_turns ceiling: {sup_line}"
+    );
+    assert!(
+        formatted.contains("turns=15/12 [RECYCLE]"),
+        "worker w1 must still be flagged: {formatted}"
+    );
 }
 
 #[test]
