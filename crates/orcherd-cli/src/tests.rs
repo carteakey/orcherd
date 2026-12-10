@@ -953,6 +953,14 @@ fn extract_global_flags_preserves_option_values_and_double_dash() {
     assert_eq!(rest, args(&["spawn", "--seat", "w1", "--resume"]));
 
     let (g, rest) = extract_global_flags(args(&["ask", "--", "-V", "--json"])).unwrap();
-    assert!(!g.version && !g.json);
+    assert!(!g.version && !g.json && !g.full);
     assert_eq!(rest, args(&["ask", "--", "-V", "--json"]));
+
+    let (g, rest) = extract_global_flags(args(&["status", "--json", "--full"])).unwrap();
+    assert!(g.json && g.full);
+    assert_eq!(rest, args(&["status"]));
+
+    let (g, rest) = extract_global_flags(args(&["ask", "--question", "--full", "--json"])).unwrap();
+    assert!(g.json && !g.full);
+    assert_eq!(rest, args(&["ask", "--question", "--full"]));
 }

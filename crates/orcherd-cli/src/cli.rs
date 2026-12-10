@@ -11,7 +11,7 @@ use crate::{
         resolve_team_ref,
     },
     mod_install,
-    output::{format_receipt, print_value, subcommand_help},
+    output::{format_receipt_with_full, print_value, subcommand_help},
     preflight, remote, skills, spawn, task_cmd::handle_task, tunnel, worktree,
 };
 use orcherd_core::{Op, Receipt, RequestEnvelope, Store, TemplateKind};
@@ -63,6 +63,7 @@ Bulletin, Findings & Governance:
 
 Global Options:
   --json                Output machine-readable JSON
+  --full                Include full task spec/result bodies in `--json` receipts
   --team <name|id>      Target team (defaults to $ORCHERD_TEAM or current repo team)
   --request-id <id>     Idempotency request key for safe mutation replay
   --as <seat>           Act as a named seat (logged in audit)
@@ -73,6 +74,7 @@ Global Options:
 #[derive(Debug, Default, Clone)]
 pub struct GlobalFlags {
     pub act_as: Option<String>,
+    pub full: bool,
     pub help: bool,
     pub json: bool,
     pub request_id: Option<String>,
@@ -158,6 +160,7 @@ pub(crate) fn extract_global_flags(raw: Vec<String>) -> Result<(GlobalFlags, Vec
                 break;
             }
             "--json" => g.json = true,
+            "--full" => g.full = true,
             "-h" | "--help" => g.help = true,
             "-V" | "--version" => g.version = true,
             "--team" => {
@@ -305,7 +308,7 @@ fn handle_skills(args: &[String], global: &GlobalFlags) -> Result<i32, String> {
         "get" => {
             let mut skill_name = None;
             let mut reference = None;
-            let mut full = false;
+            let mut full = global.full;
             let mut list_refs = false;
             let mut i = 1;
             while i < args.len() {
@@ -579,8 +582,9 @@ pub fn run_op_raw(op: Op, global: &GlobalFlags) -> Result<Receipt, String> {
 }
 
 pub(crate) fn execute_op(op: Op, global: &GlobalFlags) -> Result<i32, String> {
+    let full = global.full || matches!(op, Op::TaskShow { .. });
     let receipt = run_op_raw(op, global)?;
-    outln!("{}", format_receipt(&receipt, global.json));
+    outln!("{}", format_receipt_with_full(&receipt, global.json, full));
     Ok(0)
 }
 
@@ -616,7 +620,10 @@ fn handle_status(global: &GlobalFlags) -> Result<i32, String> {
             }
         }
     }
-    outln!("{}", format_receipt(&receipt, global.json));
+    outln!(
+        "{}",
+        format_receipt_with_full(&receipt, global.json, global.full)
+    );
     Ok(0)
 }
 
