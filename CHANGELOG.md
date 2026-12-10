@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.3.1 (2026-12-10)
+
+Leaner receipts, smoother seat lifecycle, Muse Code & `pi` harness support, and a clear harness boundary.
+
+Store schema: unchanged (v8). A v0.3.0 binary and a v0.3.1 binary can share a store.
+
+### Fixes & Improvements
+
+- Default `--json` receipts omit full task `spec` and `result` bodies (`spec_bytes` / `result_bytes` remain), with global `--full` to opt in and `task show --json` kept full (#31, #58).
+- `orcherd spawn` without `--task` / `--spec-file` now starts an unbound seat that already has a standing brief or unread inbox items without creating a dummy task (#56, #62).
+- Supervisor seats are exempt from `max_warm_turns` `[RECYCLE]` tagging and recycling (#57, #61).
+- Added Muse Code (`muse` / `muse-bin-*`) and `pi` harness support (identity matching, launch/resume flags, and startup model verification) and serialized SQLite WAL/schema initialization when multiple processes open a fresh store concurrently.
+- Documented the **Primitives, not features** harness boundary (`AGENTS.md`, `SPEC.md §1.1`, docs site) along with comparison and launch trailer site pages (#53, #54).
+
 ## v0.3.0 (2026-12-09)
 
 Fixes for the three bugs a new team hits first, an agent-first getting started, and CI.

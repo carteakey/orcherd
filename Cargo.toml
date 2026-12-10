@@ -6,7 +6,7 @@ resolver = "2"
 edition      = "2024"
 license      = "Apache-2.0"
 rust-version = "1.99"
-version      = "0.3.0"
+version      = "0.3.1"
 publish      = false
 
 [workspace.lints.rust]
