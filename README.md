@@ -33,8 +33,8 @@ the team's state survives crashes, restarts and closed windows, and nobody has t
 
 ## Get started
 
-orcherd is driven by your agents, not by you. Install it, give your agents the orcherd skill, and
-ask one of them to run a team.
+orcherd runs on macOS and Linux (Windows support is coming later). It is driven by your agents, not
+by you: install it, give your agents the orcherd skill, and ask one of them to run a team.
 
 ```sh
 brew install carteakey/tap/orcherd   # macOS or Linux

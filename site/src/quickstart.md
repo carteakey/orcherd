@@ -2,7 +2,7 @@
 
 ## Install
 
-You need [herdr-core](https://github.com/herdrdev/herdr-core) (`hc`, Apache-2.0, Linux and macOS) on your `PATH`: orcherd starts every agent in an `hc` terminal.
+orcherd runs on macOS and Linux (Windows support is coming later). You need [herdr-core](https://github.com/herdrdev/herdr-core) (`hc`, Apache-2.0) on your `PATH`: orcherd starts every agent in an `hc` terminal.
 
 ```sh
 # just the core: installs herdr-core and `hc`, no UI
