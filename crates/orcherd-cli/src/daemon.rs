@@ -487,14 +487,13 @@ pub fn tick_once(
                     if seat.role == SeatRole::Supervisor {
                         backoff.keepalive.record_activity(&team_id, &seat.seat_id, tick_now);
                     }
-                    backoff.stall.check_working_screen(
+                    backoff.stall.check_working(
                         store,
                         seat,
                         active_dispatch_for_seat(&proj, &seat.seat_id),
                         undelivered.len(),
-                        &target_address,
                         tick_now,
-                        || crate::stall::sample_screen(core, &target_address),
+                        || crate::stall::hash_screen(core, &target_address),
                     );
                     continue;
                 }
@@ -543,17 +542,14 @@ pub fn tick_once(
                         let base =
                             format!("terminal `{target_address}` is blocked on a dialog: {message}");
                         let excerpt = crate::safe_profile::read_screen_excerpt(core, &target_address);
-                        let (stop_reason, detail) = crate::safe_profile::auth_refresh_escalation(
-                            &seat.name,
+                        let mut detail =
+                            crate::safe_profile::format_blocked_detail(&base, excerpt.as_deref());
+                        if let Some(note) = crate::safe_profile::auth_refresh_note(
                             &target_address,
                             excerpt.as_deref(),
-                        )
-                        .unwrap_or_else(|| {
-                            (
-                                "blocked",
-                                crate::safe_profile::format_blocked_detail(&base, excerpt.as_deref()),
-                            )
-                        });
+                        ) {
+                            detail = format!("{note}\n\n{detail}");
+                        }
                         if backoff.block_grace_elapsed(&target_address, detail.clone(), Instant::now())
                             && backoff.escalate_once(&key)
                         {
@@ -562,7 +558,7 @@ pub fn tick_once(
                                 RequestEnvelope::new(Op::DaemonEscalate {
                                     seat: seat.name.clone(),
                                     dispatch_id: active_dispatch_for_seat(&proj, &seat.seat_id),
-                                    stop_reason: stop_reason.to_owned(),
+                                    stop_reason: "blocked".to_owned(),
                                     detail,
                                 })
                                 .with_team(&team_id),

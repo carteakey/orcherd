@@ -365,7 +365,7 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
             }
         } else if warm_reuse || (replayed && seat_bound_now) {
             if let Ok(ref core) = core_res {
-                let auth_block = match seat.address {
+                let outcome = match seat.address {
                     Address::Core {
                         ref machine,
                         ref terminal,
@@ -374,30 +374,33 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
                             Some(m) if !terminal.contains('/') => format!("{m}/{terminal}"),
                             _ => terminal.clone(),
                         };
-                        crate::safe_profile::check_warm_auth_refresh(core, &target_addr)
-                            .map(|block| (target_addr, block))
-                    }
-                    _ => None,
-                };
-                if let Some((target_addr, block)) = auth_block {
-                    preflight_failure = Some((
-                        "auth_refresh",
-                        crate::safe_profile::format_auth_refresh_next(
+                        crate::safe_profile::check_warm_preflight_outcome(
+                            core,
                             &seat_name_cloned,
                             &target_addr,
-                            block.marker.unwrap_or("sign-in update needed"),
-                            block.excerpt.as_deref(),
-                        ),
-                        dispatch_id,
-                    ));
-                } else {
-                    let _ = daemon::ring_seat_if_no_daemon(
-                        &mut store,
-                        &state_dir,
-                        core,
-                        &team.team_id,
-                        &seat_name_cloned,
-                    );
+                        )
+                    }
+                    _ => crate::safe_profile::StartupPreflight::Clear,
+                };
+                match outcome {
+                    crate::safe_profile::StartupPreflight::Block { stage, detail } => {
+                        preflight_failure = Some((stage, detail, dispatch_id));
+                    }
+                    outcome => {
+                        if let crate::safe_profile::StartupPreflight::Warn(note) = outcome {
+                            trust_note = Some(match trust_note.take() {
+                                Some(prev) => format!("{prev}. {note}"),
+                                None => note,
+                            });
+                        }
+                        let _ = daemon::ring_seat_if_no_daemon(
+                            &mut store,
+                            &state_dir,
+                            core,
+                            &team.team_id,
+                            &seat_name_cloned,
+                        );
+                    }
                 }
             }
         } else if spawn_replay::should_cold_launch(replayed, warm_reuse, seat_bound_now, resume_session.is_some(), no_launch) {
@@ -508,62 +511,27 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
                                 }
                                 _ => None,
                             };
-                            let preflight_block =
-                                crate::safe_profile::check_spawn_preflight_classified(
-                                    &core,
-                                    &terminal.address,
-                                    ready_blocked,
-                                );
-                            if let Some(block) = preflight_block {
-                                match block.kind {
-                                    crate::safe_profile::StartupBlockKind::AuthRefresh => {
-                                        let display_addr = match machine {
-                                            Some(ref m) if !terminal.address.contains('/') => {
-                                                format!("{m}/{}", terminal.address)
-                                            }
-                                            _ => terminal.address.clone(),
-                                        };
-                                        // Keep the seat's terminal open and bound so the user can
-                                        // run `/logout` and sign in once right there (#23).
-                                        let _ = store.apply(
-                                            &actor,
-                                            RequestEnvelope::new(Op::SpawnBindAddress {
-                                                seat: seat_name_cloned.clone(),
-                                                dispatch_id: None,
-                                                address: Address::Core {
-                                                    machine,
-                                                    terminal: terminal.address.clone(),
-                                                },
-                                                worktree_path: Some(launch_cwd),
-                                                branch: prepared_branch,
-                                                resume_session,
-                                            })
-                                            .with_team(&team.team_id),
-                                        );
-                                        preflight_failure = Some((
-                                            "auth_refresh",
-                                            crate::safe_profile::format_auth_refresh_next(
-                                                &seat_name_cloned,
-                                                &display_addr,
-                                                block.marker.unwrap_or("sign-in update needed"),
-                                                block.excerpt.as_deref(),
-                                            ),
-                                            dispatch_id,
-                                        ));
-                                    }
-                                    crate::safe_profile::StartupBlockKind::Preflight => {
-                                        let _ = core.kill(&terminal.address);
-                                        preflight_failure = Some((
-                                            "preflight",
-                                            format!(
-                                                "seat `{seat_name_cloned}` stopped at a startup/permission prompt in `{}`: {}",
-                                                terminal.address, block.detail
-                                            ),
-                                            dispatch_id,
-                                        ));
-                                    }
+                            let ready_failed = ready_res.is_err();
+                            match crate::safe_profile::check_spawn_preflight_outcome(
+                                &core,
+                                &seat_name_cloned,
+                                &terminal.address,
+                                ready_failed,
+                                ready_blocked,
+                            ) {
+                                crate::safe_profile::StartupPreflight::Block { stage, detail } => {
+                                    let _ = core.kill(&terminal.address);
+                                    preflight_failure = Some((stage, detail, dispatch_id));
                                 }
-                            } else {
+                                outcome => {
+                                    if let crate::safe_profile::StartupPreflight::Warn(note) =
+                                        outcome
+                                    {
+                                        trust_note = Some(match trust_note.take() {
+                                            Some(prev) => format!("{prev}. {note}"),
+                                            None => note,
+                                        });
+                                    }
                             let check = seat_model_cloned
                                 .as_deref()
                                 .filter(|m| !m.is_empty())
@@ -614,6 +582,7 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
                                     &seat_name_cloned,
                                 );
                             }
+                                }
                             }
                         }
                         Err(err) => {

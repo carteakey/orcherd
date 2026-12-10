@@ -21,7 +21,7 @@ When `orcherd daemon` wakes the supervisor with an `escalation` item in `inbox`,
 `herdr-core` reported `StatusState::Blocked` (or refused a doorbell send with `blocked`).
 - Run `ORCHERD seat show <seat>` and `ORCHERD seat read <seat> --lines 30`.
 - **Auth screen (`kind: auth` or sign-in prompt)**: Tell the user which terminal needs sign-in (`<seat>` at terminal `<address>`). Never spawn a second worker of the same agent CLI while auth is expired—it will block at the exact same screen. Once the user signs in, the terminal returns to `idle` and `orcherd daemon` automatically delivers the waiting doorbell.
-- **Auth refresh (`failed_stage: "auth_refresh"`, e.g. `agy` "Sign-in update needed")**: Tell the user to run `/logout` and sign in once in that seat's terminal (`<address>`), and do not spawn more seats around it; the same warning on warm reuse or stalled/unreported-idle screens fails `auth_refresh` or escalates `blocked` before running work.
+- **Auth refresh (`failed_stage: "auth_refresh"`, e.g. `agy` "Sign-in update needed")**: The warning alone is advisory on spawn; when paired with readiness failure, `blocked`, or an auth error (`401`/`403`), tell the user to run `/logout` and sign in once in that seat's terminal (`<address>`) and not to spawn more seats around it.
 - **Permission prompt (`kind: permission`)**: Either ask the user to approve in the terminal or relaunch the seat with its harness's non-interactive flag if authorized by the project rules.
 
 ### 2. `stop_reason: exited` (Process Exit Confirmed)

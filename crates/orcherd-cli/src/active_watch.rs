@@ -183,14 +183,13 @@ impl ActiveWatch {
         let state = record.status.as_ref().map(|st| st.state);
         if state == Some(StatusState::Working) {
             self.observe_state(&key, Some(target.clone()), state, now);
-            stall.check_active_working_screen(
+            stall.check_active_working(
                 store,
                 seat,
                 target.dispatch_id.clone(),
                 &target.task_id,
-                target_address,
                 now,
-                || crate::stall::sample_screen(core, target_address),
+                || crate::stall::hash_screen(core, target_address),
             );
             return;
         }
@@ -216,59 +215,34 @@ impl ActiveWatch {
                 }
             }
             WatchAction::Escalate(t) => {
-                let excerpt = read_screen_excerpt(core, target_address);
-                escalate_unreported_idle(
-                    store,
-                    &proj.team.team_id,
-                    seat,
-                    &t,
-                    target_address,
-                    excerpt.as_deref(),
+                let mut detail = format_unreported_idle_detail(seat, &t);
+                if let Some(excerpt) = read_screen_excerpt(core, target_address) {
+                    if let Some(note) =
+                        crate::safe_profile::auth_refresh_note(target_address, Some(&excerpt))
+                    {
+                        detail.push_str("\n\n");
+                        detail.push_str(&note);
+                    }
+                    detail.push_str("\n\nRecent terminal output:\n");
+                    detail.push_str(&excerpt);
+                }
+                let actor = Actor::Human {
+                    terminal: Some("orcherd-daemon".to_owned()),
+                };
+                let _ = store.apply(
+                    &actor,
+                    RequestEnvelope::new(Op::DaemonEscalate {
+                        seat: seat.name.clone(),
+                        dispatch_id: Some(t.dispatch_id.unwrap_or(t.task_id)),
+                        stop_reason: "unreported_idle".to_owned(),
+                        detail,
+                    })
+                    .with_team(&proj.team.team_id),
                 );
                 self.mark_escalated(&key);
             }
         }
     }
-}
-
-pub(crate) fn escalate_unreported_idle(
-    store: &mut Store,
-    team_id: &str,
-    seat: &Seat,
-    target: &ActiveTarget,
-    target_address: &str,
-    excerpt: Option<&str>,
-) {
-    let (stop_reason, dispatch_id, detail) =
-        if let Some((reason, detail)) =
-            crate::safe_profile::auth_refresh_escalation(&seat.name, target_address, excerpt)
-        {
-            (reason, target.dispatch_id.clone(), detail)
-        } else {
-            let mut detail = format_unreported_idle_detail(seat, target);
-            if let Some(screen) = excerpt.map(str::trim).filter(|s| !s.is_empty()) {
-                detail.push_str("\n\nRecent terminal output:\n");
-                detail.push_str(screen);
-            }
-            (
-                "unreported_idle",
-                Some(target.dispatch_id.clone().unwrap_or_else(|| target.task_id.clone())),
-                detail,
-            )
-        };
-    let actor = Actor::Human {
-        terminal: Some("orcherd-daemon".to_owned()),
-    };
-    let _ = store.apply(
-        &actor,
-        RequestEnvelope::new(Op::DaemonEscalate {
-            seat: seat.name.clone(),
-            dispatch_id,
-            stop_reason: stop_reason.to_owned(),
-            detail,
-        })
-        .with_team(team_id),
-    );
 }
 
 /// Returns active unreported work for `seat`, or `None` for supervisors, paused
@@ -672,29 +646,14 @@ mod tests {
             .collect();
         assert_eq!(escalations.len(), 1);
 
-        // An unreported-idle excerpt showing `Sign-in update needed` escalates as `blocked`
-        // (for both workers with a dispatch and reviewers without a dispatch).
-        let warning = "⚠ Sign-in update needed\n  ⎿  Your sign-in is missing permissions that are now required, so some requests may fail. Run /logout to sign in again.";
-        super::escalate_unreported_idle(
-            &mut store,
-            &team_id,
-            &reviewer,
-            &rev_target,
-            "t-rev",
-            Some(warning),
-        );
-        let reviewer_blocks: Vec<_> = store
-            .list_undelivered_inbox(&team_id, "super")
-            .unwrap()
-            .into_iter()
-            .filter(|i| i.kind == InboxKind::Escalation && i.subject.contains("reviewer") && i.subject.contains("is blocked"))
-            .collect();
-        assert_eq!(reviewer_blocks.len(), 1);
-        assert!(reviewer_blocks[0].body.contains("/logout"), "{}", reviewer_blocks[0].body);
-        assert!(
-            reviewer_blocks[0].body.contains("do not spawn more seats around it"),
-            "{}",
-            reviewer_blocks[0].body
-        );
+        // Unreported-idle excerpts with the agy sign-in warning keep `unreported_idle`
+        // and append an advisory `/logout` note.
+        let note = crate::safe_profile::auth_refresh_note(
+            "t1",
+            Some("⚠ Sign-in update needed\n  Run /logout to sign in again."),
+        )
+        .expect("advisory note expected");
+        assert!(note.contains("/logout"), "{note}");
+        assert!(note.contains("do not spawn more seats around it"), "{note}");
     }
 }
