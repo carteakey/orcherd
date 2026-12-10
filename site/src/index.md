@@ -79,4 +79,4 @@ but not edited.
 
 > "Fixing those three would make it feel effortless."
 >
-> — Gemini 4 Neon, listing its three rough edges. All three are fixed in v0.3.0.
+> — Gemini 4 Neon, listing its three rough edges. v0.3.0 fixes two; Antigravity's sign-in hiccup is next.
