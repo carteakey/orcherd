@@ -1,6 +1,6 @@
 //! Human-readable and `--json` formatting for `Receipt` and CLI commands.
 
-use orcherd_core::{ModelCheckStatus, Receipt, ReceiptData, Task, TaskStatus};
+use orcherd_core::{ModelCheckStatus, Receipt, ReceiptData, SeatRole, Task, TaskStatus};
 use serde::Serialize;
 use std::io::{self, Write as _};
 
@@ -47,7 +47,15 @@ pub fn format_receipt(receipt: &Receipt, json: bool) -> String {
             out.push_str(&format!("Seats ({}):\n", proj.seats.len()));
             for seat in &proj.seats {
                 let unread = proj.unread_counts.get(&seat.name).copied().unwrap_or(0);
-                let turn_tag = match (proj.seat_turns.get(&seat.name).copied(), proj.max_warm_turns) {
+                // `max_warm_turns` is a warm-reuse ceiling for seats that get recycled between
+                // dispatches. A supervisor seat is long-lived (often the human-facing terminal) and
+                // is never recycled, so no ceiling and no `[RECYCLE]` warning applies to it (#57).
+                let ceiling = if seat.role == SeatRole::Supervisor {
+                    None
+                } else {
+                    proj.max_warm_turns
+                };
+                let turn_tag = match (proj.seat_turns.get(&seat.name).copied(), ceiling) {
                     (Some(turns), Some(limit)) if turns >= limit => {
                         format!(" turns={turns}/{limit} [RECYCLE]")
                     }
