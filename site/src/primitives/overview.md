@@ -37,3 +37,6 @@ These hold everywhere, and the pages that follow explain how:
 - **Reviewer blindness.** A task's reviewer seat never equals its assignee seat.
 - **File-first input.** Every brief, message and report can be passed as a file
   (`--spec-file`, `--body-file`, `--result-file`), so nothing breaks on shell quoting.
+- **Primitives, not features.** orcherd keeps orchestration primitives in core and leaves
+  harness-specific quirks out of Rust—relying on `herdr-core` status/screen excerpts, declarative
+  `[agents.<id>]` profiles, and optional lifecycle hooks instead of hardcoded vendor rules.

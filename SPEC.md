@@ -23,6 +23,16 @@ It combines two battle-tested halves (detailed in [`docs/ORIGIN-AND-LESSONS.md`]
    - **Shared Threaded Bulletin, Durable Findings & Audit Log**: All stored in a single WAL SQLite database (`<state_dir>/orcherd/store.sqlite3`) opened directly in-process by local CLI calls.
    - **First-Class Cross-Machine Fleet Support**: Spawn and coordinate seats across remote machines (for example `mac-mini` and `gpu-box`) over `herdr-core` (`hc machine add` + `terminal.run { on }`) and an auto-managed SSH unix-socket control tunnel.
 
+### 1.1 Primitives, Not Features (Harness Boundary)
+
+`orcherd` provides **orchestration primitives**, not per-agent integrations or hardcoded vendor workarounds:
+
+- **What `orcherd` owns**: the SQLite state machine, seats, tasks/DAGs, inbox/doorbells, decision gates, blind review, `land`, worktrees, and forwarding bounded terminal screen excerpts on escalations.
+- **What stays out of core Rust**: vendor-specific warning/auth text scrapers, HTTP status regexes, vendor config/trust-file mutators, and open-ended per-CLI flag tables. Existing harness-specific modules (`agy_trust.rs`, `model_check.rs`, `safe_profile.rs`, `agent_argv.rs`, `orcherd-hc/src/identity.rs`) are legacy surface to shrink over time, not expand.
+- **Target extension model**:
+  1. **Declarative `[agents.<id>]` profiles** (user/repo config): `argv`, model/resume argument templates, and `process_globs`, with OSC 7501 `status.app` as the primary process-identity signal.
+  2. **Optional lifecycle hooks** (`pre_spawn`, `post_spawn`, `on_escalate`): external commands configured by the user/repo when a specific harness needs workspace trust setup, safe-command allowlists, or startup screen verification.
+
 ---
 
 ## 2. System Architecture
