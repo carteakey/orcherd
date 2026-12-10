@@ -503,6 +503,9 @@ Seats & Dispatches:
                 [--keep-open] [--resume [<session_id>]] [--retry-of <dispatch_id>] [--no-parent] [--json]
                 # --task <id> with the task's reviewer seat starts that reviewer: it re-sends the
                 # review request (task must be in `review`) and changes nothing on the task.
+                # without --task/--spec-file, starts a seat that already has a standing brief or unread
+                # inbox items, points it at `orcherd inbox`, and creates no task; refused otherwise.
+                # `--no-launch` (registers only), `--resume` and `--terminal` (rebind) skip the check.
   orcherd seat list [--include-remote] [--json]
   orcherd seat show <seat> [--json]
   orcherd seat read <seat> [--lines <n>] [--json]

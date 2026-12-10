@@ -484,6 +484,9 @@ Usage: orcherd spawn --seat <name> [--role <supervisor|reviewer|planner|worker>]
                      [--worktree <current|new-child|new-top-level|path:DIR>] [--base-branch <ref>]
                      [--on <hc_machine>] [--task <task_id>] [--spec-file <path>] [--title <text>]
                      [--keep-open] [--resume [<session_id>]] [--retry-of <dispatch_id>] [--no-launch] [--no-ui] [--no-parent] [--full] [--json]
+
+Without --task/--spec-file, starts a seat that already has a standing brief or unread inbox items,
+points it at its inbox, and creates no task. Refused, with a clear next, when it has neither.
 ",
         "seat" => "\
 orcherd seat — Manage persistent seats and their herdr-core terminals

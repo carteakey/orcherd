@@ -198,6 +198,21 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
         .map_err(|e| annotate_team_not_found(e.to_string(), &state_dir))?;
     let project_cfg = worktree::load_project_config(Path::new(&team.workspace_root))?;
 
+    // #56: `spawn` without `--task`/`--spec-file` is the unbound-seat start: it boots a seat that
+    // already has something waiting for it (a standing brief or unread inbox items) and creates no
+    // task. Refuse the version with nothing waiting here, before any worktree is prepared, so an
+    // agent is never launched with no assignment and callers don't reach for `--spec-file` and a
+    // dummy task. `--resume`/`--terminal` rebind an existing session and `--no-launch` only
+    // registers the seat, so those skip it; a bare `--retry-of` has no task to retry, so it does not.
+    if task_id.is_none()
+        && resolved_spec.is_none()
+        && resume_session.is_none()
+        && explicit_terminal.is_none()
+        && !no_launch
+    {
+        require_pending_work(&store, &team.team_id, &seat_name)?;
+    }
+
     // Prepare a worktree only when `--worktree` was passed explicitly; omitting it lets
     // `SpawnPrepare` keep an existing seat's recorded `worktree_path` (defaulting new seats to `current`).
     let prepared_wt = match worktree_arg.as_deref() {
@@ -617,6 +632,40 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
         format_receipt_with_full(&receipt, global.json, global.full)
     );
     Ok(if receipt.failed_stage.is_some() { 1 } else { 0 })
+}
+
+/// Reject `orcherd spawn` without `--task`/`--spec-file` when the seat has neither a standing
+/// brief (`orcherd seat brief`) nor an unread inbox item to point its first turn at (#56).
+fn require_pending_work(store: &Store, team_id: &str, seat_name: &str) -> Result<(), String> {
+    let proj = store
+        .team_projection(team_id)
+        .map_err(|e| format!("failed to read team state for `{seat_name}`: {e}"))?;
+    let has_brief = proj
+        .seats
+        .iter()
+        .find(|s| s.name == seat_name)
+        .and_then(|s| s.standing_brief.as_deref())
+        .is_some_and(|brief| !brief.trim().is_empty());
+    let unread = proj.unread_counts.get(seat_name).copied().unwrap_or(0);
+    if has_brief || unread > 0 {
+        return Ok(());
+    }
+    // `seat brief` needs the seat row to exist, so point an unknown seat at `--no-launch` first.
+    let register_hint = if proj.seats.iter().any(|s| s.name == seat_name) {
+        String::new()
+    } else {
+        format!(
+            " (`{seat_name}` is not a seat of this team yet, so `orcherd seat brief` needs it \
+             registered first with `orcherd spawn --seat {seat_name} --agent <agent> --no-launch`)"
+        )
+    };
+    Err(format!(
+        "`orcherd spawn --seat {seat_name}` without `--task`/`--spec-file` would start a seat with \
+         nothing to do: `{seat_name}` has no standing brief and no unread inbox item{register_hint}. \
+         Next: give it a task (`orcherd spawn --seat {seat_name} --task <task_id>`), give it a \
+         standing brief (`orcherd seat brief {seat_name} --brief-file <brief.md>`), or send it an \
+         inbox item (`orcherd send --to {seat_name} --subject <text> --body-file <note.md>`)."
+    ))
 }
 
 /// Returns `Some(turn_count)` when a live warm seat should be recycled fresh
