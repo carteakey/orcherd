@@ -53,15 +53,24 @@ pub fn handle_core_notice_with_core(
                     let excerpt = core.and_then(|c| {
                         crate::safe_profile::read_screen_excerpt(c, &event.terminal)
                     });
-                    let detail =
-                        crate::safe_profile::format_blocked_detail(&base, excerpt.as_deref());
+                    let (stop_reason, detail) = crate::safe_profile::auth_refresh_escalation(
+                        &seat.name,
+                        &event.terminal,
+                        excerpt.as_deref(),
+                    )
+                    .unwrap_or_else(|| {
+                        (
+                            "blocked",
+                            crate::safe_profile::format_blocked_detail(&base, excerpt.as_deref()),
+                        )
+                    });
                     if backoff.block_grace_elapsed(&event.terminal, detail.clone(), now) {
                         let _ = store.apply(
                             &actor,
                             RequestEnvelope::new(Op::DaemonEscalate {
                                 seat: seat.name.clone(),
                                 dispatch_id: active_dispatch_for_seat(&proj, &seat.seat_id),
-                                stop_reason: "blocked".to_owned(),
+                                stop_reason: stop_reason.to_owned(),
                                 detail,
                             })
                             .with_team(&team_id),

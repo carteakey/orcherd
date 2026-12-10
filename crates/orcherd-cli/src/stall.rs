@@ -24,6 +24,13 @@ pub const SAMPLE_EVERY: Duration = Duration::from_secs(30);
 const PREVIEW_LINES: u32 = 40;
 const PREVIEW_TIMEOUT: Duration = Duration::from_millis(500);
 
+/// Snapshot of a working terminal's preview used for stall hashing and auth-refresh checks.
+#[derive(Debug, Clone)]
+pub struct ScreenSample {
+    pub hash: u64,
+    pub excerpt: Option<String>,
+}
+
 /// Per-seat screen-hash memory kept in the daemon alongside `RingBackoff`.
 #[derive(Debug, Default)]
 pub struct StallWatch {
@@ -70,47 +77,63 @@ impl StallWatch {
     where
         F: FnMut() -> Option<u64>,
     {
+        self.observe_sample_with_threshold(key, active, threshold, now, || {
+            read_hash().map(|hash| ScreenSample {
+                hash,
+                excerpt: None,
+            })
+        })
+        .is_some()
+    }
+
+    fn observe_sample_with_threshold<F>(
+        &mut self,
+        key: &(String, String),
+        active: bool,
+        threshold: Duration,
+        now: Instant,
+        mut read_sample: F,
+    ) -> Option<Option<String>>
+    where
+        F: FnMut() -> Option<ScreenSample>,
+    {
         if !active {
             self.entries.remove(key);
-            return false;
+            return None;
         }
         match self.entries.get_mut(key) {
             None => {
-                let Some(hash) = read_hash() else {
-                    return false;
-                };
+                let sample = read_sample()?;
                 self.entries.insert(
                     key.clone(),
                     Entry {
-                        hash,
+                        hash: sample.hash,
                         unchanged_since: now,
                         last_sampled: now,
                         escalated: false,
                     },
                 );
-                false
+                None
             }
             Some(entry) => {
                 if now.saturating_duration_since(entry.last_sampled) < SAMPLE_EVERY {
-                    return false;
+                    return None;
                 }
                 entry.last_sampled = now;
-                let Some(hash) = read_hash() else {
-                    return false;
-                };
-                if hash != entry.hash {
-                    entry.hash = hash;
+                let sample = read_sample()?;
+                if sample.hash != entry.hash {
+                    entry.hash = sample.hash;
                     entry.unchanged_since = now;
                     entry.escalated = false;
-                    return false;
+                    return None;
                 }
                 if !entry.escalated
                     && now.saturating_duration_since(entry.unchanged_since) >= threshold
                 {
                     entry.escalated = true;
-                    true
+                    Some(sample.excerpt)
                 } else {
-                    false
+                    None
                 }
             }
         }
@@ -125,36 +148,58 @@ impl StallWatch {
         dispatch_id: Option<String>,
         unread_count: usize,
         now: Instant,
-        read_hash: F,
+        mut read_hash: F,
     ) -> bool
     where
         F: FnMut() -> Option<u64>,
+    {
+        self.check_working_screen(store, seat, dispatch_id, unread_count, "", now, || {
+            read_hash().map(|hash| ScreenSample {
+                hash,
+                excerpt: None,
+            })
+        })
+    }
+
+    /// Checks a `working` seat with screen-excerpt capture, escalating `blocked`
+    /// when an auth-refresh warning is visible (#23) or `stalled` otherwise.
+    #[allow(clippy::too_many_arguments)]
+    pub fn check_working_screen<F>(
+        &mut self,
+        store: &mut Store,
+        seat: &Seat,
+        dispatch_id: Option<String>,
+        unread_count: usize,
+        terminal_addr: &str,
+        now: Instant,
+        read_sample: F,
+    ) -> bool
+    where
+        F: FnMut() -> Option<ScreenSample>,
     {
         let key = (seat.team_id.clone(), seat.seat_id.clone());
         if seat.role == SeatRole::Supervisor {
             self.clear(&key);
             return false;
         }
-        if !self.observe(&key, unread_count > 0, now, read_hash) {
+        let Some(excerpt) =
+            self.observe_sample_with_threshold(&key, unread_count > 0, STALL_AFTER, now, read_sample)
+        else {
             return false;
-        }
-        let actor = Actor::Human {
-            terminal: Some("orcherd-daemon".to_owned()),
         };
-        let _ = store.apply(
-            &actor,
-            RequestEnvelope::new(Op::DaemonEscalate {
-                seat: seat.name.clone(),
-                dispatch_id,
-                stop_reason: "stalled".to_owned(),
-                detail: format!(
-                    "seat `{}` reported `working` with an unchanged screen for over {} min while {unread_count} unread inbox item(s) wait; inspect with `orcherd seat read {}`",
-                    seat.name,
-                    STALL_AFTER.as_secs() / 60,
-                    seat.name,
-                ),
-            })
-            .with_team(&seat.team_id),
+        let default_detail = format!(
+            "seat `{}` reported `working` with an unchanged screen for over {} min while {unread_count} unread inbox item(s) wait; inspect with `orcherd seat read {}`",
+            seat.name,
+            STALL_AFTER.as_secs() / 60,
+            seat.name,
+        );
+        escalate_stalled_or_auth_refresh(
+            store,
+            seat,
+            dispatch_id,
+            terminal_addr,
+            excerpt.as_deref(),
+            default_detail,
         );
         true
     }
@@ -168,47 +213,109 @@ impl StallWatch {
         dispatch_id: Option<String>,
         task_id: &str,
         now: Instant,
-        read_hash: F,
+        mut read_hash: F,
     ) -> bool
     where
         F: FnMut() -> Option<u64>,
+    {
+        self.check_active_working_screen(store, seat, dispatch_id, task_id, "", now, || {
+            read_hash().map(|hash| ScreenSample {
+                hash,
+                excerpt: None,
+            })
+        })
+    }
+
+    /// Checks a `working` seat with an active dispatch and screen-excerpt capture,
+    /// escalating `blocked` on auth-refresh warnings (#23) or `stalled` otherwise.
+    #[allow(clippy::too_many_arguments)]
+    pub fn check_active_working_screen<F>(
+        &mut self,
+        store: &mut Store,
+        seat: &Seat,
+        dispatch_id: Option<String>,
+        task_id: &str,
+        terminal_addr: &str,
+        now: Instant,
+        read_sample: F,
+    ) -> bool
+    where
+        F: FnMut() -> Option<ScreenSample>,
     {
         let key = (seat.team_id.clone(), seat.seat_id.clone());
         if seat.role == SeatRole::Supervisor {
             self.clear(&key);
             return false;
         }
-        if !self.observe_with_threshold(&key, true, ACTIVE_STALL_AFTER, now, read_hash) {
+        let Some(excerpt) =
+            self.observe_sample_with_threshold(&key, true, ACTIVE_STALL_AFTER, now, read_sample)
+        else {
             return false;
-        }
-        let actor = Actor::Human {
-            terminal: Some("orcherd-daemon".to_owned()),
         };
-        let _ = store.apply(
-            &actor,
-            RequestEnvelope::new(Op::DaemonEscalate {
-                seat: seat.name.clone(),
-                dispatch_id,
-                stop_reason: "stalled".to_owned(),
-                detail: format!(
-                    "seat `{}` reported `working` with an unchanged screen for over {} min on active task `{task_id}`; inspect with `orcherd seat read {}`",
-                    seat.name,
-                    ACTIVE_STALL_AFTER.as_secs() / 60,
-                    seat.name,
-                ),
-            })
-            .with_team(&seat.team_id),
+        let default_detail = format!(
+            "seat `{}` reported `working` with an unchanged screen for over {} min on active task `{task_id}`; inspect with `orcherd seat read {}`",
+            seat.name,
+            ACTIVE_STALL_AFTER.as_secs() / 60,
+            seat.name,
+        );
+        escalate_stalled_or_auth_refresh(
+            store,
+            seat,
+            dispatch_id,
+            terminal_addr,
+            excerpt.as_deref(),
+            default_detail,
         );
         true
     }
 }
 
-/// Hashes a bounded observe-only `herdr-core` preview of `terminal`.
-pub fn hash_screen(core: &Core, terminal: &str) -> Option<u64> {
+fn escalate_stalled_or_auth_refresh(
+    store: &mut Store,
+    seat: &Seat,
+    dispatch_id: Option<String>,
+    terminal_addr: &str,
+    excerpt: Option<&str>,
+    default_detail: String,
+) {
+    let addr = if terminal_addr.is_empty() {
+        seat.name.as_str()
+    } else {
+        terminal_addr
+    };
+    let (stop_reason, detail) =
+        crate::safe_profile::auth_refresh_escalation(&seat.name, addr, excerpt)
+            .unwrap_or(("stalled", default_detail));
+    let actor = Actor::Human {
+        terminal: Some("orcherd-daemon".to_owned()),
+    };
+    let _ = store.apply(
+        &actor,
+        RequestEnvelope::new(Op::DaemonEscalate {
+            seat: seat.name.clone(),
+            dispatch_id,
+            stop_reason: stop_reason.to_owned(),
+            detail,
+        })
+        .with_team(&seat.team_id),
+    );
+}
+
+/// Reads a bounded observe-only `herdr-core` preview of `terminal` once, returning
+/// both its FNV-1a hash and a clean bounded screen excerpt.
+pub fn sample_screen(core: &Core, terminal: &str) -> Option<ScreenSample> {
     let preview = core
         .read_preview(terminal, PREVIEW_LINES, PREVIEW_TIMEOUT)
         .ok()?;
-    Some(hash_bytes(preview.as_bytes()))
+    Some(ScreenSample {
+        hash: hash_bytes(preview.as_bytes()),
+        excerpt: crate::safe_profile::extract_screen_excerpt(&preview),
+    })
+}
+
+/// Hashes a bounded observe-only `herdr-core` preview of `terminal`.
+pub fn hash_screen(core: &Core, terminal: &str) -> Option<u64> {
+    sample_screen(core, terminal).map(|s| s.hash)
 }
 
 fn hash_bytes(bytes: &[u8]) -> u64 {
@@ -403,5 +510,55 @@ mod tests {
         let esc = supervisor_escalations(&store, &team_id);
         assert_eq!(esc.len(), 1);
         assert!(esc[0].body.contains("active task `task-1`"));
+    }
+
+    #[test]
+    fn stalled_screen_with_signin_warning_escalates_as_blocked_auth_refresh() {
+        let (mut store, team_id, seat, disp_id) = setup_team();
+        let mut watch = StallWatch::default();
+        let t0 = Instant::now();
+        let warning = "\x1b[33m⚠\x1b[0m Sign-in update needed\n  ⎿  Your sign-in is missing permissions that are now required, so some\nrequests may fail. Run /logout to sign in again.";
+        let sample = || {
+            Some(super::ScreenSample {
+                hash: hash_bytes(warning.as_bytes()),
+                excerpt: crate::safe_profile::extract_screen_excerpt(warning),
+            })
+        };
+
+        assert!(!watch.check_active_working_screen(
+            &mut store,
+            &seat,
+            Some(disp_id.clone()),
+            "task-1",
+            "t9",
+            t0,
+            sample,
+        ));
+        assert!(watch.check_active_working_screen(
+            &mut store,
+            &seat,
+            Some(disp_id.clone()),
+            "task-1",
+            "t9",
+            t0 + super::ACTIVE_STALL_AFTER,
+            sample,
+        ));
+
+        let items = supervisor_escalations(&store, &team_id);
+        assert_eq!(items.len(), 1);
+        assert!(items[0].subject.contains("is blocked"), "{:?}", items[0]);
+        assert!(items[0].body.contains("/logout"), "{}", items[0].body);
+        assert!(
+            items[0].body.contains("do not spawn more seats around it"),
+            "{}",
+            items[0].body
+        );
+        let proj = store.team_projection(&team_id).unwrap();
+        let disp = proj
+            .active_dispatches
+            .iter()
+            .find(|d| d.dispatch_id == disp_id)
+            .unwrap();
+        assert_eq!(disp.stop_reason.as_deref(), Some("blocked"));
     }
 }

@@ -1,9 +1,9 @@
-//! Permission-prompt preflight detection, screen excerpts for `blocked` escalations,
-//! and per-team safe command profiles rendered into harness allowlists (#6).
+//! Permission-prompt and auth-refresh preflight detection, screen excerpts for
+//! escalations, and per-team safe command profiles rendered into harness allowlists (#6, #23).
 
 use crate::worktree::PermissionsConfigSection;
 use orcherd_hc::{
-    Core,
+    Core, Error as HcError,
     wire::{StatusState, Terminal},
 };
 use serde_json::{Map, Value, json};
@@ -55,28 +55,107 @@ const SAFE_DENY_PREFIXES: &[&str] = &[
     "sudo",
 ];
 
-/// Visible prompt markers indicating a startup folder-trust or permission dialog.
-const PROMPT_MARKERS: &[&str] = &[
-    "do you trust the contents",
-    "trust this folder",
-    "trust the authors",
-    "risk: high",
-    "allow once",
-    "allow this bash command",
-    "approve command",
+/// Classification of a startup or live-screen prompt/warning matched from terminal output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScreenPatternKind {
+    /// Harness sign-in/permission refresh warning (`failed_stage = "auth_refresh"`).
+    AuthRefresh,
+    /// Interactive permission or folder-trust prompt (`failed_stage = "preflight"`).
+    Prompt,
+}
+
+/// Visible screen markers indicating auth-refresh warnings or startup folder-trust/permission
+/// dialogs (#6, #23). Keep all screen block patterns in this single table.
+const SCREEN_PATTERNS: &[(ScreenPatternKind, &str)] = &[
+    (ScreenPatternKind::AuthRefresh, "sign-in update needed"),
+    (ScreenPatternKind::AuthRefresh, "run /logout to sign in again"),
+    (ScreenPatternKind::Prompt, "do you trust the contents"),
+    (ScreenPatternKind::Prompt, "trust this folder"),
+    (ScreenPatternKind::Prompt, "trust the authors"),
+    (ScreenPatternKind::Prompt, "risk: high"),
+    (ScreenPatternKind::Prompt, "allow once"),
+    (ScreenPatternKind::Prompt, "allow this bash command"),
+    (ScreenPatternKind::Prompt, "approve command"),
 ];
+
+/// Outcome of inspecting a terminal's startup or warm-reuse screen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartupBlock {
+    pub kind: StartupBlockKind,
+    pub marker: Option<&'static str>,
+    pub excerpt: Option<String>,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartupBlockKind {
+    /// `agy` sign-in refresh warning (`failed_stage = "auth_refresh"`).
+    AuthRefresh,
+    /// Permission/trust prompt or `StatusState::Blocked` (`failed_stage = "preflight"`).
+    Preflight,
+}
+
+/// Strips ANSI CSI (`ESC [ ...`) and OSC (`ESC ] ... BEL/ST`) escape sequences.
+pub(crate) fn strip_ansi(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\x1b' {
+            out.push(c);
+            continue;
+        }
+        match chars.peek().copied() {
+            Some('[') => {
+                chars.next();
+                for ch in chars.by_ref() {
+                    if ('@'..='~').contains(&ch) {
+                        break;
+                    }
+                }
+            }
+            Some(']') => {
+                chars.next();
+                while let Some(ch) = chars.next() {
+                    if ch == '\x07' {
+                        break;
+                    }
+                    if ch == '\x1b' && chars.peek() == Some(&'\\') {
+                        chars.next();
+                        break;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Reads a bounded screen slice via `terminal.read`, falling back to `read_preview`.
+fn read_screen_or_preview(core: &Core, terminal: &str) -> Option<String> {
+    match core.read_screen(terminal, PREVIEW_LINES) {
+        Ok(screen) if !screen.text.trim().is_empty() => Some(screen.text),
+        Err(HcError::Refused {
+            kind: Some(ref k), ..
+        }) if k == "not_found" => None,
+        Err(HcError::Lost) => None,
+        Ok(_) | Err(_) => core
+            .read_preview(terminal, PREVIEW_LINES, PREVIEW_TIMEOUT)
+            .ok(),
+    }
+}
 
 /// Reads a bounded observe-only tail of `terminal`'s screen for escalations and preflight errors.
 pub fn read_screen_excerpt(core: &Core, terminal: &str) -> Option<String> {
-    let raw = core
-        .read_preview(terminal, PREVIEW_LINES, PREVIEW_TIMEOUT)
-        .ok()?;
+    let raw = read_screen_or_preview(core, terminal)?;
     extract_screen_excerpt(&raw)
 }
 
-/// Keeps the last `EXCERPT_MAX_LINES` non-empty lines of `raw`, bounded to `EXCERPT_MAX_BYTES`.
+/// Keeps the last `EXCERPT_MAX_LINES` non-empty lines of `raw`, stripped of ANSI sequences
+/// and bounded to `EXCERPT_MAX_BYTES`.
 pub fn extract_screen_excerpt(raw: &str) -> Option<String> {
-    let lines: Vec<&str> = raw
+    let clean = strip_ansi(raw);
+    let lines: Vec<&str> = clean
         .lines()
         .map(str::trim_end)
         .filter(|l| !l.trim().is_empty())
@@ -105,39 +184,136 @@ pub fn format_blocked_detail(base: &str, excerpt: Option<&str>) -> String {
     }
 }
 
-/// Checks whether a freshly launched terminal is stopped at a permission or folder-trust prompt.
-/// Returns `Some(reason_with_excerpt)` when preflight fails, or `None` when clear.
-pub fn detect_startup_block(
+/// Matches a screen slice against [`SCREEN_PATTERNS`], ignoring ANSI escapes and line wrapping.
+pub fn match_screen_pattern(screen: &str) -> Option<(ScreenPatternKind, &'static str)> {
+    let clean = strip_ansi(screen);
+    let normalized = clean
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase();
+    SCREEN_PATTERNS
+        .iter()
+        .find(|(_, marker)| normalized.contains(*marker))
+        .copied()
+}
+
+/// Formats the actionable `next` / escalation message for an `auth_refresh` match (#23).
+pub fn format_auth_refresh_next(
+    seat_name: &str,
+    terminal_addr: &str,
+    marker: &str,
+    excerpt: Option<&str>,
+) -> String {
+    let base = format!(
+        "seat `{seat_name}` in terminal `{terminal_addr}` showed `{marker}`; run `/logout` and sign in once in that seat's terminal, then retry (do not spawn more seats around it)"
+    );
+    format_blocked_detail(&base, excerpt)
+}
+
+/// Returns `(stop_reason, detail)` when a daemon-captured screen excerpt shows an `AuthRefresh`
+/// warning (#23), or `None` when the excerpt does not match `AuthRefresh`.
+pub fn auth_refresh_escalation(
+    seat_name: &str,
+    terminal_addr: &str,
+    excerpt: Option<&str>,
+) -> Option<(&'static str, String)> {
+    let screen = excerpt?;
+    match match_screen_pattern(screen)? {
+        (ScreenPatternKind::AuthRefresh, marker) => Some((
+            "blocked",
+            format_auth_refresh_next(seat_name, terminal_addr, marker, Some(screen)),
+        )),
+        (ScreenPatternKind::Prompt, _) => None,
+    }
+}
+
+/// Checks whether a freshly launched terminal is stopped at an auth-refresh warning or
+/// a permission/folder-trust prompt.
+pub fn detect_startup_block_classified(
     status: Option<StatusState>,
     blocked_message: Option<&str>,
     screen_preview: Option<&str>,
-) -> Option<String> {
+) -> Option<StartupBlock> {
     let excerpt = screen_preview.and_then(extract_screen_excerpt);
+    if let Some((ScreenPatternKind::AuthRefresh, marker)) =
+        excerpt.as_deref().and_then(match_screen_pattern)
+    {
+        let detail = format_blocked_detail(
+            &format!("detected sign-in refresh warning (`{marker}`)"),
+            excerpt.as_deref(),
+        );
+        return Some(StartupBlock {
+            kind: StartupBlockKind::AuthRefresh,
+            marker: Some(marker),
+            excerpt,
+            detail,
+        });
+    }
     if status == Some(StatusState::Blocked) || blocked_message.is_some() {
         let base = blocked_message
             .map(str::trim)
             .filter(|m| !m.is_empty())
             .unwrap_or("harness reported `blocked` during startup preflight");
-        return Some(format_blocked_detail(base, excerpt.as_deref()));
+        let detail = format_blocked_detail(base, excerpt.as_deref());
+        return Some(StartupBlock {
+            kind: StartupBlockKind::Preflight,
+            marker: None,
+            excerpt,
+            detail,
+        });
     }
-    if let Some(ref screen) = excerpt {
-        let lower = screen.to_ascii_lowercase();
-        if let Some(marker) = PROMPT_MARKERS.iter().find(|m| lower.contains(**m)) {
-            return Some(format_blocked_detail(
-                &format!("detected startup permission/trust prompt (`{marker}`)"),
-                Some(screen.as_str()),
-            ));
-        }
+    if let Some((ScreenPatternKind::Prompt, marker)) =
+        excerpt.as_deref().and_then(match_screen_pattern)
+    {
+        let detail = format_blocked_detail(
+            &format!("detected startup permission/trust prompt (`{marker}`)"),
+            excerpt.as_deref(),
+        );
+        return Some(StartupBlock {
+            kind: StartupBlockKind::Preflight,
+            marker: Some(marker),
+            excerpt,
+            detail,
+        });
     }
     None
 }
 
+/// Checks whether a freshly launched terminal is stopped at a permission/trust prompt or
+/// auth-refresh warning. Returns `Some(reason_with_excerpt)` when preflight fails, or `None` when clear.
+pub fn detect_startup_block(
+    status: Option<StatusState>,
+    blocked_message: Option<&str>,
+    screen_preview: Option<&str>,
+) -> Option<String> {
+    detect_startup_block_classified(status, blocked_message, screen_preview).map(|b| b.detail)
+}
+
+/// Checks whether a warm-reused terminal's captured screen excerpt shows an `AuthRefresh` warning (#23).
+pub fn detect_warm_auth_refresh(screen_preview: Option<&str>) -> Option<StartupBlock> {
+    let excerpt = screen_preview.and_then(extract_screen_excerpt)?;
+    let (ScreenPatternKind::AuthRefresh, marker) = match_screen_pattern(&excerpt)? else {
+        return None;
+    };
+    let detail = format_blocked_detail(
+        &format!("detected sign-in refresh warning (`{marker}`)"),
+        Some(excerpt.as_str()),
+    );
+    Some(StartupBlock {
+        kind: StartupBlockKind::AuthRefresh,
+        marker: Some(marker),
+        excerpt: Some(excerpt),
+        detail,
+    })
+}
+
 /// Live preflight check run right after `agent::ready` on cold spawn.
-pub fn check_spawn_preflight(
+pub fn check_spawn_preflight_classified(
     core: &Core,
     terminal_addr: &str,
     ready_blocked: Option<&str>,
-) -> Option<String> {
+) -> Option<StartupBlock> {
     let status = core
         .list(false)
         .ok()
@@ -148,10 +324,23 @@ pub fn check_spawn_preflight(
         })
         .and_then(|t| t.status)
         .map(|s| s.state);
-    let preview = core
-        .read_preview(terminal_addr, PREVIEW_LINES, PREVIEW_TIMEOUT)
-        .ok();
-    detect_startup_block(status, ready_blocked, preview.as_deref())
+    let preview = read_screen_or_preview(core, terminal_addr);
+    detect_startup_block_classified(status, ready_blocked, preview.as_deref())
+}
+
+/// Live check run on warm seat reuse before ringing the seat (#23).
+pub fn check_warm_auth_refresh(core: &Core, terminal_addr: &str) -> Option<StartupBlock> {
+    let preview = read_screen_or_preview(core, terminal_addr);
+    detect_warm_auth_refresh(preview.as_deref())
+}
+
+/// Live preflight check run right after `agent::ready` on cold spawn.
+pub fn check_spawn_preflight(
+    core: &Core,
+    terminal_addr: &str,
+    ready_blocked: Option<&str>,
+) -> Option<String> {
+    check_spawn_preflight_classified(core, terminal_addr, ready_blocked).map(|b| b.detail)
 }
 
 /// Resolved command allow/deny lists for a team's permission profile.
@@ -322,14 +511,25 @@ fn push_unique(list: &mut Vec<String>, raw: &str) {
 #[cfg(test)]
 mod tests {
     use super::{
-        ResolvedProfile, apply_safe_profile, detect_startup_block, extract_screen_excerpt,
-        format_blocked_detail,
+        ResolvedProfile, StartupBlockKind, apply_safe_profile, auth_refresh_escalation,
+        detect_startup_block, detect_startup_block_classified, detect_warm_auth_refresh,
+        extract_screen_excerpt, format_auth_refresh_next, format_blocked_detail,
     };
     use crate::worktree::PermissionsConfigSection;
     use orcherd_hc::wire::StatusState;
     use serde_json::{Value, json};
     use std::fs;
     use tempfile::TempDir;
+
+    const ISSUE_23_PLAIN: &str = "\
+  ⚠ Sign-in update needed
+    ⎿  Your sign-in is missing permissions that are now required, so some
+requests may fail. Run /logout to sign in again.";
+
+    const ISSUE_23_ANSI: &str = "\
+\x1b[33m⚠\x1b[39m \x1b[1;33mSign-in\x1b[0m \x1b[1mupdate needed\x1b[22m
+  \x1b[2m⎿  Your sign-in is missing permissions that are now required, so some\x1b[22m
+\x1b[2mrequests may fail.\x1b[22m \x1b[36mRun /logout\x1b[0m \x1b[2mto sign in again.\x1b[22m";
 
     #[test]
     fn detects_blocked_status_and_folder_trust_prompts_with_excerpt() {
@@ -358,6 +558,51 @@ mod tests {
             )
             .contains("line2")
         );
+    }
+
+    #[test]
+    fn detects_agy_signin_update_warning_plain_and_ansi_on_preflight_and_warm_reuse() {
+        for sample in [ISSUE_23_PLAIN, ISSUE_23_ANSI] {
+            // Cold spawn preflight catches it even when agy reports normal `idle` status.
+            let cold = detect_startup_block_classified(Some(StatusState::Idle), None, Some(sample))
+                .expect("cold preflight must catch Sign-in update needed");
+            assert_eq!(cold.kind, StartupBlockKind::AuthRefresh);
+            assert_eq!(cold.marker, Some("sign-in update needed"));
+            let excerpt = cold.excerpt.as_deref().unwrap();
+            assert!(!excerpt.contains('\x1b'), "excerpt must strip ANSI: {excerpt}");
+            assert!(excerpt.contains("Sign-in update needed"), "{excerpt}");
+
+            let next = format_auth_refresh_next("worker1", "t7", cold.marker.unwrap(), Some(excerpt));
+            assert!(next.contains("/logout"), "{next}");
+            assert!(next.contains("sign in once in that seat's terminal"), "{next}");
+            assert!(next.contains("do not spawn more seats around it"), "{next}");
+            assert!(next.contains("`t7`"), "{next}");
+
+            // Warm reuse catches the same warning.
+            let warm = detect_warm_auth_refresh(Some(sample))
+                .expect("warm reuse must catch Sign-in update needed");
+            assert_eq!(warm.kind, StartupBlockKind::AuthRefresh);
+            assert_eq!(warm.marker, Some("sign-in update needed"));
+
+            // Daemon excerpt escalation produces `blocked` with `/logout` guidance.
+            let (stop_reason, detail) =
+                auth_refresh_escalation("worker1", "t7", Some(excerpt))
+                    .expect("daemon escalation must classify auth_refresh");
+            assert_eq!(stop_reason, "blocked");
+            assert!(detail.contains("/logout"), "{detail}");
+            assert!(detail.contains("do not spawn more seats around it"), "{detail}");
+        }
+
+        // Fallback marker (`Run /logout to sign in again`) also matches if heading scrolled away.
+        let logout_only = "\x1b[2mrequests may fail. Run /logout to sign in again.\x1b[0m\n> ";
+        let block = detect_startup_block_classified(Some(StatusState::Done), None, Some(logout_only))
+            .expect("must match secondary marker");
+        assert_eq!(block.kind, StartupBlockKind::AuthRefresh);
+        assert_eq!(block.marker, Some("run /logout to sign in again"));
+
+        // Warm reuse ignores unrelated permission-prompt words in historical scrollback.
+        let normal_warm = "Finished review: risk: high note resolved.\nReady > ";
+        assert!(detect_warm_auth_refresh(Some(normal_warm)).is_none());
     }
 
     #[test]

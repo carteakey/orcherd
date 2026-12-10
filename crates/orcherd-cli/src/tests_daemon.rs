@@ -806,3 +806,114 @@ fn a_seat_rebound_to_another_agents_terminal_is_rung_after_rebind_records_that_a
     assert_eq!(rebound.agent, "antigravity");
     assert!(ring(&mut store), "after rebind records antigravity, the supervisor is rung");
 }
+
+#[test]
+fn auth_refresh_cleanup_keeps_seat_bound_while_reverting_task_and_clearing_inbox() {
+    use crate::model_check::cleanup_model_mismatch;
+    use crate::safe_profile::{StartupBlockKind, detect_startup_block_classified, format_auth_refresh_next};
+    use orcherd_core::TaskStatus;
+
+    let mut store = Store::open_in_memory().unwrap();
+    let human = Actor::Human { terminal: None };
+    let team_id = store
+        .apply(
+            &human,
+            RequestEnvelope::new(Op::Init {
+                name: "crew".to_owned(),
+                template: Some(TemplateKind::Small),
+                goal: Some("Auth refresh cleanup".to_owned()),
+                workspace_root: "/tmp/crew".to_owned(),
+                bootstrap_symlinks: Vec::new(),
+                bootstrap_copies: Vec::new(),
+            }),
+        )
+        .unwrap()
+        .team_id;
+
+    let mut receipt = store
+        .apply(
+            &human,
+            RequestEnvelope::new(Op::SpawnPrepare {
+                seat: "w1".to_owned(),
+                role: Some(SeatRole::Worker),
+                agent: Some("antigravity".to_owned()),
+                model: None,
+                account: None,
+                effort: None,
+                worktree_path: None,
+                branch: None,
+                machine: None,
+                task_id: None,
+                spec: Some("Fix bug".to_owned()),
+                title: Some("Fix bug".to_owned()),
+                keep_open: Some(true),
+                resume_session: None,
+                retry_of: None,
+            })
+            .with_team(&team_id),
+        )
+        .unwrap();
+
+    let (task_id, disp_id) = match &receipt.data {
+        ReceiptData::SpawnPrepared {
+            task: Some(t),
+            dispatch: Some(d),
+            ..
+        } => (t.task_id.clone(), d.dispatch_id.clone()),
+        _ => panic!("expected SpawnPrepared with task and dispatch"),
+    };
+
+    let screen = "\x1b[33m⚠\x1b[0m Sign-in update needed\n  ⎿  Your sign-in is missing permissions that are now required, so some\nrequests may fail. Run /logout to sign in again.";
+    let block = detect_startup_block_classified(Some(StatusState::Idle), None, Some(screen)).unwrap();
+    assert_eq!(block.kind, StartupBlockKind::AuthRefresh);
+
+    // Cold auth_refresh keeps terminal `t7` bound to `w1` with dispatch_id = None, then abandons dispatch.
+    store
+        .apply(
+            &human,
+            RequestEnvelope::new(Op::SpawnBindAddress {
+                seat: "w1".to_owned(),
+                dispatch_id: None,
+                address: Address::Core {
+                    machine: None,
+                    terminal: "t7".to_owned(),
+                },
+                worktree_path: None,
+                branch: None,
+                resume_session: None,
+            })
+            .with_team(&team_id),
+        )
+        .unwrap();
+
+    receipt.failed_stage = Some("auth_refresh".to_owned());
+    receipt.next = Some(format_auth_refresh_next(
+        "w1",
+        "t7",
+        block.marker.unwrap(),
+        block.excerpt.as_deref(),
+    ));
+    cleanup_model_mismatch(&mut store, &human, &team_id, Some(&disp_id), &mut receipt);
+
+    assert_eq!(receipt.failed_stage.as_deref(), Some("auth_refresh"));
+    let proj = store.team_projection(&team_id).unwrap();
+    let seat = proj.seats.iter().find(|s| s.name == "w1").unwrap();
+    assert_eq!(
+        seat.address,
+        Address::Core {
+            machine: None,
+            terminal: "t7".to_owned(),
+        }
+    );
+    assert!(proj.active_dispatches.is_empty());
+    let task = proj.tasks.iter().find(|t| t.task_id == task_id).unwrap();
+    assert_eq!(task.status, TaskStatus::Ready);
+    assert_eq!(task.assignee_seat, None);
+    assert!(
+        store
+            .list_undelivered_inbox(&team_id, "w1")
+            .unwrap()
+            .iter()
+            .all(|i| i.kind != InboxKind::Dispatch)
+    );
+}

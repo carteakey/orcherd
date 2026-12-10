@@ -190,7 +190,7 @@ pub(crate) fn extract_observed_model(agent: &str, raw_screen: &str) -> Option<Ob
     if !harness_names_model(agent) {
         return None;
     }
-    let clean = strip_ansi(raw_screen);
+    let clean = crate::safe_profile::strip_ansi(raw_screen);
     let lines: Vec<&str> = clean.lines().collect();
     extract_antigravity_model(&lines)
 }
@@ -407,40 +407,4 @@ fn find_ascii_case_insensitive(haystack: &str, needle_lower: &str) -> Option<usi
         }
     }
     None
-}
-
-/// Strips ANSI CSI (`ESC [ ...`) and OSC (`ESC ] ... BEL/ST`) escape sequences.
-fn strip_ansi(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let mut chars = input.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c != '\x1b' {
-            out.push(c);
-            continue;
-        }
-        match chars.peek().copied() {
-            Some('[') => {
-                chars.next();
-                for ch in chars.by_ref() {
-                    if ('@'..='~').contains(&ch) {
-                        break;
-                    }
-                }
-            }
-            Some(']') => {
-                chars.next();
-                while let Some(ch) = chars.next() {
-                    if ch == '\x07' {
-                        break;
-                    }
-                    if ch == '\x1b' && chars.peek() == Some(&'\\') {
-                        chars.next();
-                        break;
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    out
 }
