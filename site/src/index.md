@@ -23,7 +23,7 @@ your agent to run a team ([quickstart](quickstart.md)).
 
 <figure class="demo-frame">
   <img src="readme-loop.gif" alt="A worker trying to approve its own task gets rejected by orcherd's reviewer-blindness check, while the separate reviewer wakes on a one-line doorbell and requests a fix." />
-  <figcaption>A worker tries to pass its own task, gets stopped by reviewer blindness, and the separate reviewer wakes on a one-line doorbell.</figcaption>
+  <figcaption>A worker tries to pass its own task, gets stopped by reviewer blindness, and the separate reviewer wakes on a one-line doorbell. <a href="trailer.html">Watch the 36s trailer (with sound) →</a></figcaption>
 </figure>
 
 ## What makes it different

@@ -214,6 +214,33 @@ table th {
   margin-inline: auto;
 }
 
+/* Trailer video player */
+.trailer-player {
+  margin: 1.6rem 0 2rem;
+  text-align: center;
+}
+
+.trailer-player video {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  border: 1px solid var(--orcherd-border);
+  background: var(--orcherd-ink);
+  box-shadow: 0 14px 34px rgba(23, 20, 42, 0.18);
+}
+
+.navy .trailer-player video {
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+}
+
+.trailer-player figcaption {
+  margin-block-start: 0.75rem;
+  font-size: 1.35rem;
+  color: var(--orcherd-muted);
+}
+
 /* Feature cards */
 .cards {
   display: grid;

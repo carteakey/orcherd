@@ -6,5 +6,6 @@
 mods/orcherd/gpui-kit.d.ts
 mods/orcherd/jsconfig.json
 
-# mdBook output
+# mdBook output & fetched media
 /site/book/
+/site/src/orcherd-trailer.mp4

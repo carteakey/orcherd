@@ -30,4 +30,5 @@
 
 # More
 
+- [Launch trailer](trailer.md)
 - [Feedback and contributing](contributing.md)
