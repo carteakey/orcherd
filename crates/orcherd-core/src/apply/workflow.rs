@@ -12,6 +12,10 @@ use crate::store::{
     new_id, resolve_dispatch, resolve_gate, resolve_seat, resolve_task, unblock_ready_dag_tasks,
     write_gate, write_inbox,
 };
+use crate::submissions::{
+    canonical_submitter, check_round_submitters_blindness, record_task_submission,
+    resolve_seat_exact, seats_match,
+};
 use crate::types::{
     Actor, DispatchState, DoneOutcome, Gate, GateKind, GateStatus, InboxItem, InboxKind, PostKind,
     ReceiptData, TaskStatus, VerdictKind,
@@ -303,8 +307,19 @@ pub(super) fn exec_done(
     if let Some(rev) = task.reviewer_seat.as_deref() {
         check_reviewer_blindness(conn, team_id, actor.actor_name(), rev)?;
     }
+    if let Some(assignee) = task.assignee_seat.as_deref()
+        && !seats_match(conn, team_id, actor.actor_name(), assignee)?
+    {
+        return Err(Error::PermissionDenied(format!(
+            "task '{}' is assigned to seat '{}'; '{}' cannot submit `done`",
+            task.task_id,
+            assignee,
+            actor.actor_name()
+        )));
+    }
 
-    let caller_seat = resolve_seat(conn, team_id, actor.actor_name()).ok();
+    let caller_seat = resolve_seat_exact(conn, team_id, actor.actor_name())?;
+    let (submitter_seat, submitter_agent) = canonical_submitter(actor, caller_seat.as_ref());
     let active_dispatch = if let Some(ref seat) = caller_seat {
         find_active_dispatch_for_seat(conn, team_id, &seat.seat_id, Some(&task.task_id))?
     } else {
@@ -367,18 +382,30 @@ pub(super) fn exec_done(
 
     let supervisor = find_supervisor_seat_name(conn, team_id)?;
     let mut unblocked_task_ids = Vec::new();
+    record_task_submission(
+        conn,
+        team_id,
+        &task.task_id,
+        task.review_round,
+        &submitter_seat,
+        submitter_agent.as_deref(),
+        outcome,
+        branch,
+        commit_sha,
+        now,
+    )?;
 
     match outcome {
         DoneOutcome::Partial => {
             conn.execute(
-                "UPDATE tasks SET status = 'blocked', assignee_seat = COALESCE(assignee_seat, ?1), result = ?2, branch = COALESCE(?3, branch), commit_sha = COALESCE(?4, commit_sha), updated_at = ?5 WHERE task_id = ?6",
-                params![actor.actor_name(), result, branch, commit_sha, now, task.task_id],
+                "UPDATE tasks SET status = 'blocked', assignee_seat = COALESCE(assignee_seat, ?1), submitted_by = ?1, result = ?2, branch = COALESCE(?3, branch), commit_sha = COALESCE(?4, commit_sha), updated_at = ?5 WHERE task_id = ?6",
+                params![submitter_seat, result, branch, commit_sha, now, task.task_id],
             )?;
             write_inbox(
                 conn,
                 team_id,
                 &supervisor,
-                actor.actor_name(),
+                &submitter_seat,
                 InboxKind::WorkerDone,
                 &task.task_id,
                 &format!("Task partial (stopped at budget): {}", task.title),
@@ -388,14 +415,14 @@ pub(super) fn exec_done(
         }
         DoneOutcome::Failed => {
             conn.execute(
-                "UPDATE tasks SET status = 'failed', assignee_seat = COALESCE(assignee_seat, ?1), result = ?2, branch = COALESCE(?3, branch), commit_sha = COALESCE(?4, commit_sha), updated_at = ?5 WHERE task_id = ?6",
-                params![actor.actor_name(), result, branch, commit_sha, now, task.task_id],
+                "UPDATE tasks SET status = 'failed', assignee_seat = COALESCE(assignee_seat, ?1), submitted_by = ?1, result = ?2, branch = COALESCE(?3, branch), commit_sha = COALESCE(?4, commit_sha), updated_at = ?5 WHERE task_id = ?6",
+                params![submitter_seat, result, branch, commit_sha, now, task.task_id],
             )?;
             write_inbox(
                 conn,
                 team_id,
                 &supervisor,
-                actor.actor_name(),
+                &submitter_seat,
                 InboxKind::WorkerDone,
                 &task.task_id,
                 &format!("Task failed: {}", task.title),
@@ -406,14 +433,14 @@ pub(super) fn exec_done(
         DoneOutcome::Succeeded => {
             if let Some(reviewer) = task.reviewer_seat.as_deref() {
                 conn.execute(
-                    "UPDATE tasks SET status = 'review', assignee_seat = COALESCE(assignee_seat, ?1), result = ?2, branch = COALESCE(?3, branch), commit_sha = COALESCE(?4, commit_sha), updated_at = ?5 WHERE task_id = ?6",
-                    params![actor.actor_name(), result, branch, commit_sha, now, task.task_id],
+                    "UPDATE tasks SET status = 'review', assignee_seat = COALESCE(assignee_seat, ?1), submitted_by = ?1, result = ?2, branch = COALESCE(?3, branch), commit_sha = COALESCE(?4, commit_sha), updated_at = ?5 WHERE task_id = ?6",
+                    params![submitter_seat, result, branch, commit_sha, now, task.task_id],
                 )?;
                 write_inbox(
                     conn,
                     team_id,
                     reviewer,
-                    actor.actor_name(),
+                    &submitter_seat,
                     InboxKind::ReviewRequested,
                     &task.task_id,
                     &format!("Review requested: {}", task.title),
@@ -425,7 +452,7 @@ pub(super) fn exec_done(
                         conn,
                         team_id,
                         &supervisor,
-                        actor.actor_name(),
+                        &submitter_seat,
                         InboxKind::Notice,
                         &task.task_id,
                         &format!("Task in review ({reviewer}): {}", task.title),
@@ -435,14 +462,14 @@ pub(super) fn exec_done(
                 }
             } else {
                 conn.execute(
-                    "UPDATE tasks SET status = 'completed', assignee_seat = COALESCE(assignee_seat, ?1), result = ?2, branch = COALESCE(?3, branch), commit_sha = COALESCE(?4, commit_sha), completed_at = ?5, updated_at = ?5 WHERE task_id = ?6",
-                    params![actor.actor_name(), result, branch, commit_sha, now, task.task_id],
+                    "UPDATE tasks SET status = 'completed', assignee_seat = COALESCE(assignee_seat, ?1), submitted_by = ?1, result = ?2, branch = COALESCE(?3, branch), commit_sha = COALESCE(?4, commit_sha), completed_at = ?5, updated_at = ?5 WHERE task_id = ?6",
+                    params![submitter_seat, result, branch, commit_sha, now, task.task_id],
                 )?;
                 write_inbox(
                     conn,
                     team_id,
                     &supervisor,
-                    actor.actor_name(),
+                    &submitter_seat,
                     InboxKind::WorkerDone,
                     &task.task_id,
                     &format!("Task completed: {}", task.title),
@@ -455,11 +482,20 @@ pub(super) fn exec_done(
     }
 
     let updated_task = resolve_task(conn, team_id, &task.task_id)?;
+    let audit_detail = Some(
+        json!({
+            "submitted_by": submitter_seat,
+            "submitter_agent": submitter_agent,
+            "review_round": task.review_round,
+            "outcome": outcome.as_str(),
+        })
+        .to_string(),
+    );
     Ok(OpOutcome {
         team_id: team_id.to_string(),
         ref_id: Some(updated_task.task_id.clone()),
         next: Some("End your turn.".to_string()),
-        audit_detail: None,
+        audit_detail,
         data: ReceiptData::DoneResult {
             task: Box::new(updated_task),
             dispatch: settled_dispatch.map(Box::new),
@@ -485,11 +521,25 @@ pub(super) fn exec_verdict(
             task.task_id, task.status
         )));
     }
+    // Anti-self-review: reject if the caller is the current assignee OR submitted the current round
+    // (even after task ownership/assignee changed). Checked before designated-reviewer authorization
+    // so self-review always reports `ReviewerBlindness`.
     if let Some(assignee) = task.assignee_seat.as_deref() {
         check_reviewer_blindness(conn, team_id, assignee, actor.actor_name())?;
         if let Some(rev) = task.reviewer_seat.as_deref() {
             check_reviewer_blindness(conn, team_id, assignee, rev)?;
         }
+    }
+    check_round_submitters_blindness(conn, team_id, &task, actor.actor_name())?;
+    if let Some(designated) = task.reviewer_seat.as_deref()
+        && !seats_match(conn, team_id, actor.actor_name(), designated)?
+    {
+        return Err(Error::PermissionDenied(format!(
+            "task '{}' designates reviewer '{}'; '{}' cannot record a verdict",
+            task.task_id,
+            designated,
+            actor.actor_name()
+        )));
     }
 
     let supervisor = find_supervisor_seat_name(conn, team_id)?;
@@ -561,7 +611,7 @@ pub(super) fn exec_verdict(
                 created_gate = Some(gate);
             } else {
                 conn.execute(
-                    "UPDATE tasks SET status = 'in_progress', passed_verdict = 0, review_round = ?1, updated_at = ?2 WHERE task_id = ?3",
+                    "UPDATE tasks SET status = 'in_progress', passed_verdict = 0, review_round = ?1, submitted_by = NULL, updated_at = ?2 WHERE task_id = ?3",
                     params![new_round, now, task.task_id],
                 )?;
                 let recipient = task.assignee_seat.as_deref().unwrap_or(supervisor.as_str());

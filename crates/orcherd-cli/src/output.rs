@@ -194,6 +194,9 @@ pub fn format_receipt_with_full(receipt: &Receipt, json: bool, full: bool) -> St
                 t.reviewer_seat.as_deref().unwrap_or("-"),
                 t.deps
             ));
+            if let Some(submitted_by) = t.submitted_by.as_deref() {
+                out.push_str(&format!("Submitted by: {submitted_by}\n"));
+            }
         }
         ReceiptData::Tasks(tasks) => {
             out.push_str(&format!("Tasks ({}):\n", tasks.len()));

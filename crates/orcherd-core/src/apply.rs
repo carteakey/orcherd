@@ -12,6 +12,7 @@ use crate::store::{
     resolve_task, resolve_team_for_actor, write_audit, write_gate, write_inbox,
     write_inbox_with_id,
 };
+use crate::submissions::{check_round_submitters_blindness, seats_match};
 use crate::templates::seed_template_seats;
 use crate::types::{
     Actor, DispatchState, GateKind, GateStatus, InboxKind, Op, Receipt, ReceiptData,
@@ -415,7 +416,9 @@ fn exec_spawn_prepare(conn: &Connection, team_id: &str, actor: &Actor, now: &str
     // request again and nothing about the task changes, so restarts never mint review tasks (#43).
     if let Some(tid) = task_id.as_deref() {
         let task = resolve_task(conn, team_id, tid)?;
-        if task.reviewer_seat.as_deref().map(|r| r.trim().trim_start_matches('@')) == Some(seat_record.name.as_str()) {
+        if let Some(rev) = task.reviewer_seat.as_deref()
+            && seats_match(conn, team_id, rev, &seat_record.name)?
+        {
             return spawn_reviewer_for_task(conn, team_id, actor, now, seat_record, task, spec.as_deref(), warm_reuse);
         }
     }
@@ -507,6 +510,10 @@ fn spawn_reviewer_for_task(
             task.status.as_str()
         )));
     }
+    if let Some(assignee) = task.assignee_seat.as_deref() {
+        check_reviewer_blindness(conn, team_id, assignee, &seat_record.name)?;
+    }
+    check_round_submitters_blindness(conn, team_id, &task, &seat_record.name)?;
     if !warm_reuse && let Some(brief) = seat_record.standing_brief.as_deref().filter(|b| !b.trim().is_empty()) {
         write_inbox(conn, team_id, &seat_record.name, actor.actor_name(), InboxKind::Notice, &seat_record.seat_id, "Your standing brief", brief, now)?;
     }

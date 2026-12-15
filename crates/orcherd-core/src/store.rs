@@ -13,11 +13,12 @@ use crate::apply::{apply, apply_with_replay};
 use crate::budget::{compute_budget_overruns, render_task_brief};
 use crate::error::{Error, Result};
 use crate::schema;
+use crate::submissions;
 use crate::types::{
     Actor, Address, AuditRow, Confidence, Dispatch, DispatchState, Doorbell, DoorbellOutcome,
     Finding, Gate, GateKind, GateStatus, InboxItem, InboxKind, Post, PostKind, Receipt,
-    RequestEnvelope, Seat, SeatRole, Task, TaskPriority, TaskStatus, Team, TeamProjection,
-    TemplateKind,
+    RequestEnvelope, Seat, SeatRole, Task, TaskPriority, TaskStatus, TaskSubmission, Team,
+    TeamProjection, TemplateKind,
 };
 
 /// Persistent SQLite WAL store for `orcherd`.
@@ -149,6 +150,11 @@ impl Store {
     pub fn list_undelivered_inbox(&self, team_id: &str, to_seat: &str) -> Result<Vec<InboxItem>> {
         list_undelivered_inbox(&self.conn, team_id, to_seat)
     }
+
+    /// List recorded `done` submissions for a task across review rounds.
+    pub fn list_task_submissions(&self, team_id: &str, task_id: &str) -> Result<Vec<TaskSubmission>> {
+        submissions::list_task_submissions(&self.conn, team_id, task_id)
+    }
 }
 
 /// Format the payload-free 1-line doorbell message (`SPEC.md` §5.1).
@@ -256,6 +262,11 @@ pub(crate) fn map_task(row: &Row<'_>) -> rusqlite::Result<Task> {
         started_at: row.get("started_at")?,
         gates: serde_json::from_str(&gates_json).unwrap_or_default(),
         passed_verdict: passed_verdict != 0,
+        submitted_by: match row.get("submitted_by") {
+            Ok(v) => v,
+            Err(rusqlite::Error::InvalidColumnName(_)) => None,
+            Err(err) => return Err(err),
+        },
     })
 }
 

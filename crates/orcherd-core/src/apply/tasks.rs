@@ -12,6 +12,7 @@ use crate::store::{
     check_reviewer_blindness, derive_title, list_active_tasks_for_seat, new_id, resolve_task,
     unblock_ready_dag_tasks, write_inbox,
 };
+use crate::submissions::check_round_submitters_blindness;
 use crate::types::{
     Actor, DEFAULT_SEAT_WIP_LIMIT, GateRun, InboxKind, Op, ReceiptData, TaskPriority, TaskStatus,
 };
@@ -200,6 +201,9 @@ pub(super) fn exec_task_assign(
         .or_else(|| task.reviewer_seat.clone());
     if let Some(rev) = effective_reviewer.as_deref() {
         check_reviewer_blindness(conn, team_id, clean_to, rev)?;
+        if task.status == TaskStatus::Review {
+            check_round_submitters_blindness(conn, team_id, &task, rev)?;
+        }
     }
     let new_spec = spec.unwrap_or(&task.spec);
     let new_status = match task.status {
