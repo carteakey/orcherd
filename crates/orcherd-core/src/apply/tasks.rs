@@ -16,8 +16,87 @@ use crate::submissions::{
     check_round_submitters_blindness, commit_sha_matches_approved, normalize_commit_sha,
 };
 use crate::types::{
-    Actor, DEFAULT_SEAT_WIP_LIMIT, GateRun, InboxKind, Op, ReceiptData, TaskPriority, TaskStatus,
+    Actor, DEFAULT_SEAT_WIP_LIMIT, GateRun, InboxKind, Op, ReceiptData, Task, TaskPriority,
+    TaskStatus,
 };
+
+/// Returns human-readable descriptions of every prerequisite in `deps` that is not currently
+/// `completed` (including missing prerequisite IDs).
+pub(super) fn unsatisfied_dependencies(
+    conn: &Connection,
+    team_id: &str,
+    deps: &[String],
+) -> Result<Vec<String>> {
+    let mut blocking = Vec::new();
+    for dep_id in deps {
+        let entry = match resolve_task(conn, team_id, dep_id) {
+            Ok(dep) if dep.status == TaskStatus::Completed => continue,
+            Ok(dep) => format!("{} ({})", dep.task_id, dep.status),
+            Err(Error::NotFound { .. }) => format!("{dep_id} (missing)"),
+            Err(err) => return Err(err),
+        };
+        if !blocking.contains(&entry) {
+            blocking.push(entry);
+        }
+    }
+    Ok(blocking)
+}
+
+/// Unified start-readiness guard shared by `spawn --task`, `retry` (`--retry-of`), and `claim`.
+///
+/// Runs inside the mutation transaction so refusing a start leaves the task untouched and creates
+/// zero dispatch or inbox entries.
+pub(super) fn ensure_task_ready_to_start(
+    conn: &Connection,
+    team_id: &str,
+    task: &Task,
+    action: &str,
+) -> Result<()> {
+    refuse_if_finished(task, action)?;
+    let blocking = unsatisfied_dependencies(conn, team_id, &task.deps)?;
+    if !blocking.is_empty() {
+        return Err(Error::validation(format!(
+            "cannot `{action}` task '{}': prerequisite(s) not completed: {}",
+            task.task_id,
+            blocking.join(", ")
+        )));
+    }
+    if task.status == TaskStatus::Pending {
+        return Err(Error::validation(format!(
+            "cannot `{action}` task '{}': status is pending",
+            task.task_id
+        )));
+    }
+    Ok(())
+}
+
+/// Validates a direct `task update --status <target>` lifecycle transition.
+///
+/// Finished tasks cannot change lifecycle status via `task update` (reopening must go through
+/// explicit `task reopen`), and dependent tasks cannot be moved into a ready/active status while
+/// any prerequisite is incomplete. Priority-only updates (`status: None`) bypass this check.
+fn validate_task_update_status(
+    conn: &Connection,
+    team_id: &str,
+    task: &Task,
+    target_status: TaskStatus,
+) -> Result<()> {
+    refuse_if_finished(task, "task update")?;
+    if matches!(
+        target_status,
+        TaskStatus::Ready | TaskStatus::Assigned | TaskStatus::InProgress
+    ) {
+        let blocking = unsatisfied_dependencies(conn, team_id, &task.deps)?;
+        if !blocking.is_empty() {
+            return Err(Error::validation(format!(
+                "cannot `task update` task '{}' to {target_status}: prerequisite(s) not completed: {}",
+                task.task_id,
+                blocking.join(", ")
+            )));
+        }
+    }
+    Ok(())
+}
 
 /// Enforces the per-seat WIP limit (`DEFAULT_SEAT_WIP_LIMIT`).
 ///
@@ -277,6 +356,7 @@ pub(super) fn exec_task_claim(
     if let Some(rev) = task.reviewer_seat.as_deref() {
         check_reviewer_blindness(conn, team_id, clean_seat, rev)?;
     }
+    ensure_task_ready_to_start(conn, team_id, &task, "claim")?;
     let can_claim = task.status == TaskStatus::Ready
         || (task.status == TaskStatus::Assigned && task.assignee_seat.as_deref() == Some(clean_seat));
     if !can_claim {
@@ -331,6 +411,9 @@ pub(super) fn exec_task_update(
         ));
     }
     let task = resolve_task(conn, team_id, task_id)?;
+    if let Some(target_status) = status {
+        validate_task_update_status(conn, team_id, &task, target_status)?;
+    }
     let new_status = status.unwrap_or(task.status);
     let new_priority = priority.unwrap_or(task.priority);
     let completed_at = if status == Some(TaskStatus::Completed) {

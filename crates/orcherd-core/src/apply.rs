@@ -31,9 +31,12 @@ use daemon::{exec_daemon_escalate, exec_daemon_record_doorbell};
 use receipts::{ReceiptKey, ReceiptLookup, lookup_receipt, store_receipt};
 use supervise::{
     clear_seat_address_if_bound, exec_freeze, exec_seat_brief, exec_seat_pause, exec_seat_register,
-    exec_seat_resume, exec_task_reopen, refuse_if_finished, refuse_if_frozen,
+    exec_seat_resume, exec_task_reopen, refuse_if_frozen,
 };
-use tasks::{exec_task_assign, exec_task_claim, exec_task_create, exec_task_land, exec_task_update};
+use tasks::{
+    ensure_task_ready_to_start, exec_task_assign, exec_task_claim, exec_task_create,
+    exec_task_land, exec_task_update,
+};
 use workflow::{
     exec_approve, exec_ask, exec_bulletin_post, exec_done, exec_inbox_read, exec_reply,
     exec_verdict,
@@ -425,7 +428,8 @@ fn exec_spawn_prepare(conn: &Connection, team_id: &str, actor: &Actor, now: &str
 
     let task_record = if let Some(tid) = task_id.as_deref() {
         let task = resolve_task(conn, team_id, tid)?;
-        refuse_if_finished(&task, "spawn")?;
+        let action = if prev_dispatch.is_some() { "retry" } else { "spawn" };
+        ensure_task_ready_to_start(conn, team_id, &task, action)?;
         if let Some(rev) = task.reviewer_seat.as_deref() {
             check_reviewer_blindness(conn, team_id, &seat_record.name, rev)?;
         }
@@ -435,7 +439,7 @@ fn exec_spawn_prepare(conn: &Connection, team_id: &str, actor: &Actor, now: &str
         Some(resolve_task(conn, team_id, &task.task_id)?)
     } else if let Some(prev) = &prev_dispatch {
         let task = resolve_task(conn, team_id, &prev.task_id)?;
-        refuse_if_finished(&task, "spawn")?;
+        ensure_task_ready_to_start(conn, team_id, &task, "retry")?;
         if let Some(rev) = task.reviewer_seat.as_deref() {
             check_reviewer_blindness(conn, team_id, &seat_record.name, rev)?;
         }

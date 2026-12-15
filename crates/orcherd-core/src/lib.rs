@@ -27,6 +27,8 @@ mod tests_review_enforcement;
 mod tests_approval_binding;
 #[cfg(test)]
 mod tests_concurrency;
+#[cfg(test)]
+mod tests_deps_reopen;
 
 pub use apply::{apply, apply_with_replay};
 pub use budget::render_task_brief;
