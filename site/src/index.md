@@ -89,4 +89,8 @@ but not edited.
     <blockquote>“Fixing those three would make it feel effortless.”</blockquote>
     <figcaption>— Gemini 4 Neon, listing its three rough edges. v0.3.0 fixes two; Antigravity's sign-in hiccup is next.</figcaption>
   </figure>
+  <figure class="quote-card">
+    <blockquote>“Isolated child worktrees protecting dirty checkouts, real DAG unlocking, a tiny SQLite store, and a daemon that stays out of the way.”</blockquote>
+    <figcaption>— Gemini 4 Neon, Antigravity (after four back-to-back zero-Claude runs across 5 harnesses and 2 machines)</figcaption>
+  </figure>
 </div>
