@@ -6,8 +6,10 @@
 
 use crate::{
     daemon::{Ring, ring_condition},
+    daemon_events::seat_agent_in_front,
     safe_profile::read_screen_excerpt,
     stall::StallWatch,
+    worktree::ProjectConfigFile,
 };
 use orcherd_core::{
     Actor, Op, RequestEnvelope, Seat, SeatRole, Store, TaskStatus, TeamProjection,
@@ -153,6 +155,7 @@ impl ActiveWatch {
         seat: &Seat,
         target_address: &str,
         record: Option<&Terminal>,
+        project_cfg: Option<&ProjectConfigFile>,
         now: Instant,
     ) {
         let key = (proj.team.team_id.clone(), seat.seat_id.clone());
@@ -174,7 +177,7 @@ impl ActiveWatch {
             stall.clear(&key);
             return;
         };
-        if record.foreground.is_some() && !orcherd_hc::reply::agent_in_front(record, &seat.agent) {
+        if record.foreground.is_some() && !seat_agent_in_front(record, seat, project_cfg) {
             self.clear(&key);
             stall.clear(&key);
             return;

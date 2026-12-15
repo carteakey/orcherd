@@ -9,7 +9,7 @@ use crate::{
     wire::{STATUS_MISMATCH, SendText, StatusState},
 };
 
-pub use crate::identity::agent_in_front;
+pub use crate::identity::{AgentMatch, agent_in_front, agent_in_front_with};
 
 /// What became of a reply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

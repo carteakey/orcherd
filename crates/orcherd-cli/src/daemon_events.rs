@@ -1,7 +1,10 @@
 //! `herdr-core` event notice handling, `doc.set` projection publishing, and
 //! terminal-to-seat matching helpers for `orcherd daemon`.
 
-use crate::daemon::{RingBackoff, list_all_team_ids};
+use crate::{
+    daemon::{RingBackoff, list_all_team_ids},
+    worktree::ProjectConfigFile,
+};
 use orcherd_core::{
     Actor, Address, DispatchState, Op, RequestEnvelope, Seat, SeatRole, Store, TeamProjection,
 };
@@ -164,10 +167,17 @@ pub(crate) fn active_dispatch_for_seat(proj: &TeamProjection, seat_id: &str) -> 
         .map(|d| d.dispatch_id.clone())
 }
 
-/// Whether the expected agent (or any live agent for an unspecified `Peer` seat) is in front.
-pub(crate) fn seat_agent_in_front(record: &Terminal, seat: &Seat) -> bool {
+/// Whether the expected agent (or any live agent for an unspecified `Peer` seat) is in front,
+/// honoring optional declarative `[agents.<id>]` config (`process_globs` and `argv[0]`).
+pub(crate) fn seat_agent_in_front(
+    record: &Terminal,
+    seat: &Seat,
+    project_cfg: Option<&ProjectConfigFile>,
+) -> bool {
     if seat.role == SeatRole::Peer && seat.agent == "peer" {
         orcherd_hc::identity::agent_name(record).is_some()
+    } else if let Some(cfg) = project_cfg {
+        orcherd_hc::reply::agent_in_front_with(record, &cfg.agent_match(&seat.agent))
     } else {
         orcherd_hc::reply::agent_in_front(record, &seat.agent)
     }
@@ -175,8 +185,12 @@ pub(crate) fn seat_agent_in_front(record: &Terminal, seat: &Seat) -> bool {
 
 /// The agent to record for `seat` when it is rebound to `record`'s terminal: the agent running
 /// there, if one is identified and it isn't the seat's own (#30). `None` keeps the seat's agent.
-pub(crate) fn rebind_agent_for(record: &Terminal, seat: &Seat) -> Option<String> {
-    if seat_agent_in_front(record, seat) {
+pub(crate) fn rebind_agent_for(
+    record: &Terminal,
+    seat: &Seat,
+    project_cfg: Option<&ProjectConfigFile>,
+) -> Option<String> {
+    if seat_agent_in_front(record, seat, project_cfg) {
         return None;
     }
     orcherd_hc::identity::agent_name(record)

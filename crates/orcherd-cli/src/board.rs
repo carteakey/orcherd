@@ -12,7 +12,12 @@ use orcherd_core::{
     TeamProjection, VerdictKind,
 };
 use orcherd_hc::{Core, Endpoint};
-use std::{env, path::PathBuf, str::FromStr, time::Duration};
+use std::{
+    env,
+    path::{Path, PathBuf},
+    str::FromStr,
+    time::Duration,
+};
 
 pub fn handle_seat(args: &[String], global: &GlobalFlags) -> Result<i32, String> {
     let sub = args.first().map(String::as_str).unwrap_or("list");
@@ -936,7 +941,11 @@ fn detect_rebind_agent(seat: &str, address: &Address, global: &GlobalFlags) -> O
         .terminals
         .iter()
         .find(|r| r.address == *terminal || qualified.as_deref() == Some(r.address.as_str()))?;
-    let detected = crate::daemon_events::rebind_agent_for(record, &current)?;
+    let project_cfg = current
+        .worktree_path
+        .as_deref()
+        .and_then(|path| crate::worktree::load_project_config_up_to_git_root(Path::new(path)).ok());
+    let detected = crate::daemon_events::rebind_agent_for(record, &current, project_cfg.as_ref())?;
     eprintln!(
         "orcherd: terminal `{terminal}` runs `{detected}`, not `{}`; seat `{}` now records agent `{detected}` so the daemon can ring it",
         current.agent, current.name

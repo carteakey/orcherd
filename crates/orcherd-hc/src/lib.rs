@@ -21,7 +21,10 @@ mod tests;
 pub use connection::Core;
 pub use endpoint::Endpoint;
 pub use error::{Error, Result, Violation};
-pub use identity::{AgentKind, agent_in_front, agent_kind, agent_name, identify_argv};
+pub use identity::{
+    AgentKind, AgentMatch, agent_in_front, agent_in_front_with, agent_kind, agent_name, glob_match,
+    identify_argv,
+};
 pub use method::Method;
 pub use start::{PROGRAM, new_command, start};
 pub use stream::{Attachment, Chunk, Closed, End, MAX_BUFFERED, Subscription};

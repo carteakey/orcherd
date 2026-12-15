@@ -254,6 +254,8 @@ where
         return Ok(false);
     };
     let listed = list_terminals();
+    let project_cfg =
+        crate::worktree::load_project_config(Path::new(&proj.team.workspace_root)).ok();
     let record = listed.as_ref().and_then(|terms| {
         terms
             .iter()
@@ -261,7 +263,7 @@ where
     });
     if let Some(record) = record
         && record.foreground.is_some()
-        && !seat_agent_in_front(record, seat)
+        && !seat_agent_in_front(record, seat, project_cfg.as_ref())
     {
         return Ok(false);
     }
@@ -411,6 +413,7 @@ pub fn tick_once(
                                 .and_then(|cfg| cfg.keepalive_interval(&seat.name)),
                             false,
                             listed_terminals.as_deref(),
+                            project_cfg.as_ref(),
                             core,
                             tick_now,
                         );
@@ -428,6 +431,7 @@ pub fn tick_once(
                             seat,
                             &target_address,
                             record,
+                            project_cfg.as_ref(),
                             tick_now,
                         );
                     }
@@ -465,7 +469,7 @@ pub fn tick_once(
             // Escalate once per stall: each escalation settles the dispatch as failed.
             if let Some(record) = record
                 && record.foreground.is_some()
-                && !seat_agent_in_front(record, seat)
+                && !seat_agent_in_front(record, seat, project_cfg.as_ref())
             {
                 if backoff.escalate_once(&key)
                     && let Some(dispatch_id) = active_dispatch_for_seat(&proj, &seat.seat_id)
