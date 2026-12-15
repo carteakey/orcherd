@@ -262,6 +262,11 @@ pub(crate) fn map_task(row: &Row<'_>) -> rusqlite::Result<Task> {
         started_at: row.get("started_at")?,
         gates: serde_json::from_str(&gates_json).unwrap_or_default(),
         passed_verdict: passed_verdict != 0,
+        approved_commit_sha: match row.get("approved_commit_sha") {
+            Ok(v) => v,
+            Err(rusqlite::Error::InvalidColumnName(_)) => None,
+            Err(err) => return Err(err),
+        },
         submitted_by: match row.get("submitted_by") {
             Ok(v) => v,
             Err(rusqlite::Error::InvalidColumnName(_)) => None,

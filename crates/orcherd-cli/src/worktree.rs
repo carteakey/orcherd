@@ -3,6 +3,7 @@
 //! Creates child or top-level worktrees and links git-ignored dependencies
 //! (`.env`, `.venv`, `node_modules`, media caches) from the workspace root.
 
+use crate::error::{Error, Result as CliResult};
 use orcherd_hc::new_command;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -147,34 +148,57 @@ pub struct PreparedWorktree {
     pub warning: Option<String>,
 }
 
-/// Reads `.orcherd.toml` from `workspace_root` when present.
-pub fn load_project_config(workspace_root: &Path) -> Result<ProjectConfigFile, String> {
+/// Reads and validates `.orcherd.toml` from `workspace_root` when present.
+///
+/// Returns `Ok(None)` only when `.orcherd.toml` is genuinely absent (`NotFound`).
+/// Any read failure (including permission errors, directories, or broken symlinks),
+/// TOML syntax/type error, or invalid config value returns a typed config error.
+pub fn load_project_config_if_present(workspace_root: &Path) -> CliResult<Option<ProjectConfigFile>> {
     let path = workspace_root.join(".orcherd.toml");
-    if !path.is_file() {
-        return Ok(ProjectConfigFile::default());
-    }
-    let text = fs::read_to_string(&path)
-        .map_err(|e| format!("failed to read `{}`: {e}", path.display()))?;
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(source) if source.kind() == io::ErrorKind::NotFound => {
+            match fs::symlink_metadata(&path) {
+                Ok(_) => return Err(Error::ConfigRead { path, source }),
+                Err(meta_err) if meta_err.kind() == io::ErrorKind::NotFound => return Ok(None),
+                Err(meta_err) => {
+                    return Err(Error::ConfigRead {
+                        path,
+                        source: meta_err,
+                    });
+                }
+            }
+        }
+        Err(source) => return Err(Error::ConfigRead { path, source }),
+    };
     let cfg: ProjectConfigFile =
-        toml::from_str(&text).map_err(|e| format!("failed to parse `{}`: {e}", path.display()))?;
+        toml::from_str(&text).map_err(|source| Error::ConfigParse {
+            path: path.clone(),
+            source,
+        })?;
     for (agent, section) in &cfg.agents {
         if let Some(argv) = &section.argv
             && argv.first().is_none_or(|bin| bin.trim().is_empty())
         {
-            return Err(format!(
-                "invalid `{}`: `[agents.{agent}].argv` must start with a non-empty executable",
-                path.display()
-            ));
+            return Err(Error::ConfigInvalid {
+                path,
+                detail: format!("`[agents.{agent}].argv` must start with a non-empty executable"),
+            });
         }
     }
-    Ok(cfg)
+    Ok(Some(cfg))
+}
+
+/// Reads `.orcherd.toml` from `workspace_root` when present, returning defaults only if absent.
+pub fn load_project_config(workspace_root: &Path) -> CliResult<ProjectConfigFile> {
+    Ok(load_project_config_if_present(workspace_root)?.unwrap_or_default())
 }
 
 /// Walks up from `cwd` to the enclosing git root (inclusive) and loads the first `.orcherd.toml`.
-pub fn load_project_config_up_to_git_root(cwd: &Path) -> Result<ProjectConfigFile, String> {
+pub fn load_project_config_up_to_git_root(cwd: &Path) -> CliResult<ProjectConfigFile> {
     for dir in cwd.ancestors() {
-        if dir.join(".orcherd.toml").is_file() {
-            return load_project_config(dir);
+        if let Some(cfg) = load_project_config_if_present(dir)? {
+            return Ok(cfg);
         }
         if dir.join(".git").exists() {
             break;
@@ -534,5 +558,85 @@ fn sanitize_slug(raw: &str) -> String {
         "worker".to_owned()
     } else {
         trimmed.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    #[test]
+    fn project_config_defaults_only_when_absent_and_fails_closed_when_invalid() {
+        let tmp = TempDir::new().unwrap();
+
+        // 1. Genuinely absent file returns `Ok(None)` and default config.
+        assert!(load_project_config_if_present(tmp.path()).unwrap().is_none());
+        assert!(load_project_config(tmp.path()).unwrap().team.land_gates.is_empty());
+
+        // 2. TOML syntax error fails closed with `Error::ConfigParse`.
+        fs::write(tmp.path().join(".orcherd.toml"), "[team]\nland_gates = [\n").unwrap();
+        assert!(matches!(
+            load_project_config(tmp.path()),
+            Err(Error::ConfigParse { .. })
+        ));
+
+        // 3. Invalid field type fails closed with `Error::ConfigParse`.
+        fs::write(tmp.path().join(".orcherd.toml"), "[team]\nland_gates = \"false\"\n").unwrap();
+        assert!(matches!(
+            load_project_config(tmp.path()),
+            Err(Error::ConfigParse { .. })
+        ));
+
+        // 4. Empty agent argv fails closed with `Error::ConfigInvalid`.
+        fs::write(tmp.path().join(".orcherd.toml"), "[agents.codex]\nargv = []\n").unwrap();
+        assert!(matches!(
+            load_project_config(tmp.path()),
+            Err(Error::ConfigInvalid { .. })
+        ));
+
+        // 5. Directory named `.orcherd.toml` fails closed with `Error::ConfigRead`.
+        let dir_case = TempDir::new().unwrap();
+        fs::create_dir_all(dir_case.path().join(".orcherd.toml")).unwrap();
+        assert!(matches!(
+            load_project_config(dir_case.path()),
+            Err(Error::ConfigRead { .. })
+        ));
+
+        // 6. Broken symlink and unreadable file fail closed with `Error::ConfigRead` on Unix.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{PermissionsExt, symlink};
+
+            let link_case = TempDir::new().unwrap();
+            symlink(
+                link_case.path().join("does-not-exist.toml"),
+                link_case.path().join(".orcherd.toml"),
+            )
+            .unwrap();
+            assert!(matches!(
+                load_project_config(link_case.path()),
+                Err(Error::ConfigRead { .. })
+            ));
+
+            let perm_case = TempDir::new().unwrap();
+            let cfg_path = perm_case.path().join(".orcherd.toml");
+            fs::write(&cfg_path, "[team]\nland_gates = [\"false\"]\n").unwrap();
+            fs::set_permissions(&cfg_path, fs::Permissions::from_mode(0o000)).unwrap();
+            let res = load_project_config(perm_case.path());
+            // Restore permissions before TempDir cleanup.
+            fs::set_permissions(&cfg_path, fs::Permissions::from_mode(0o644)).unwrap();
+            // Root (euid 0) bypasses 0o000 read checks on Unix.
+            if fs::read_to_string(&cfg_path).is_ok() {
+                let is_root = new_command("id")
+                    .arg("-u")
+                    .output()
+                    .ok()
+                    .is_some_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "0");
+                if !is_root {
+                    assert!(matches!(res, Err(Error::ConfigRead { .. })), "got {res:?}");
+                }
+            }
+        }
     }
 }

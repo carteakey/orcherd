@@ -268,6 +268,7 @@ fn assigned_submitter_designated_reviewer_and_atomic_refusal_reproduce_repo_revi
                     task_id: task.task_id.clone(),
                     verdict: v,
                     body: "self verdict".to_string(),
+                    commit_sha: None,
                 }),
             )
             .unwrap_err();
@@ -287,6 +288,7 @@ fn assigned_submitter_designated_reviewer_and_atomic_refusal_reproduce_repo_revi
                         task_id: task.task_id.clone(),
                         verdict: v,
                         body: "unauthorized verdict".to_string(),
+                        commit_sha: None,
                     }),
                 )
                 .unwrap_err();
@@ -311,6 +313,7 @@ fn assigned_submitter_designated_reviewer_and_atomic_refusal_reproduce_repo_revi
                 task_id: task.task_id.clone(),
                 verdict: VerdictKind::Pass,
                 body: "LGTM".to_string(),
+                commit_sha: None,
             }),
         )
         .unwrap()
@@ -415,6 +418,7 @@ fn reassignment_after_submission_still_blocks_submitter_self_verdict() {
                 task_id: task.task_id.clone(),
                 verdict: VerdictKind::Pass,
                 body: "Sneaky self-pass after reassignment".to_string(),
+                commit_sha: None,
             }),
         )
         .unwrap_err();
@@ -431,6 +435,7 @@ fn reassignment_after_submission_still_blocks_submitter_self_verdict() {
                 task_id: task.task_id.clone(),
                 verdict: VerdictKind::Pass,
                 body: "Assignee pass".to_string(),
+                commit_sha: None,
             }),
         )
         .unwrap_err();
@@ -455,6 +460,7 @@ fn reassignment_after_submission_still_blocks_submitter_self_verdict() {
                 task_id: task.task_id.clone(),
                 verdict: VerdictKind::Pass,
                 body: "Self-pass without designated reviewer".to_string(),
+                commit_sha: None,
             }),
         )
         .unwrap_err();
@@ -471,6 +477,7 @@ fn reassignment_after_submission_still_blocks_submitter_self_verdict() {
                 task_id: task.task_id,
                 verdict: VerdictKind::Pass,
                 body: "Independent verification".to_string(),
+                commit_sha: None,
             }),
         )
         .unwrap()
@@ -556,6 +563,7 @@ fn multi_round_handoff_tracks_per_round_submitters_and_enforces_seat_id_matching
                 task_id: task.task_id.clone(),
                 verdict: VerdictKind::Fix,
                 body: "Fix edge case".to_string(),
+                commit_sha: None,
             }),
         )
         .unwrap()
@@ -640,6 +648,7 @@ fn multi_round_handoff_tracks_per_round_submitters_and_enforces_seat_id_matching
                 task_id: task.task_id.clone(),
                 verdict: VerdictKind::Pass,
                 body: "self pass".to_string(),
+                commit_sha: None,
             }),
         )
         .unwrap_err();
@@ -652,6 +661,7 @@ fn multi_round_handoff_tracks_per_round_submitters_and_enforces_seat_id_matching
                 task_id: task.task_id,
                 verdict: VerdictKind::Pass,
                 body: "Clean round 1".to_string(),
+                commit_sha: None,
             }),
         )
         .unwrap()
@@ -784,6 +794,7 @@ fn schema_v8_to_v9_migration_preserves_in_review_tasks_and_enforces_rules() {
                 task_id: task_id.clone(),
                 verdict: VerdictKind::Pass,
                 body: "self pass".to_string(),
+                commit_sha: None,
             }),
         )
         .unwrap_err();
@@ -796,6 +807,7 @@ fn schema_v8_to_v9_migration_preserves_in_review_tasks_and_enforces_rules() {
                 task_id: task_id.clone(),
                 verdict: VerdictKind::Pass,
                 body: "wrong reviewer".to_string(),
+                commit_sha: None,
             }),
         )
         .unwrap_err();
@@ -809,6 +821,7 @@ fn schema_v8_to_v9_migration_preserves_in_review_tasks_and_enforces_rules() {
                 task_id,
                 verdict: VerdictKind::Pass,
                 body: "Approved after v9 upgrade".to_string(),
+                commit_sha: None,
             }),
         )
         .unwrap()

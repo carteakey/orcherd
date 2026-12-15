@@ -262,6 +262,7 @@ fn reviewer_blindness_invariant_enforced_across_ops() {
                 task_id: task.task_id,
                 verdict: VerdictKind::Pass,
                 body: "LGTM to myself".to_string(),
+                commit_sha: None,
             }),
         )
         .expect_err("self-verdict must fail");
@@ -339,6 +340,7 @@ fn dag_auto_unblocking_on_done_and_verdict_pass() {
                 task_id: task_b.task_id,
                 verdict: VerdictKind::Pass,
                 body: "Verified clean diff".to_string(),
+                commit_sha: None,
             }),
         )
         .expect("verdict B")
@@ -393,6 +395,7 @@ fn three_round_fix_auto_escalation() {
                     task_id: task.task_id.clone(),
                     verdict: VerdictKind::Fix,
                     body: format!("Fix needed round {expected_round}"),
+                    commit_sha: None,
                 }),
             )
             .expect("verdict fix")
@@ -427,6 +430,7 @@ fn three_round_fix_auto_escalation() {
                 task_id: task.task_id,
                 verdict: VerdictKind::Fix,
                 body: "Still broken on round 3".to_string(),
+                commit_sha: None,
             }),
         )
         .expect("verdict fix 3")

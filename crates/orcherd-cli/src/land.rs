@@ -157,6 +157,10 @@ pub fn handle_land(args: &[String], global: &GlobalFlags) -> Result<i32, String>
         ));
     }
 
+    let repo_root = PathBuf::from(&team.workspace_root);
+    // Fail closed if `.orcherd.toml` exists but is unreadable or invalid before touching Git.
+    let cfg = load_project_config(&repo_root)?;
+
     let ReceiptData::Task(task) = store
         .apply(
             &actor,
@@ -184,24 +188,41 @@ pub fn handle_land(args: &[String], global: &GlobalFlags) -> Result<i32, String>
         );
     }
 
-    if let Some(ref reviewer) = task.reviewer_seat
-        && !task.passed_verdict
-    {
-        return emit_failed_land(
-            global,
-            &team.team_id,
-            &actor,
-            *task.clone(),
-            "verdict",
-            format!(
-                "Task '{}' requires a passing verdict from `{reviewer}`. Run: orcherd verdict {} --verdict pass --body-file <review.md>",
-                task.task_id, task.task_id
-            ),
-            Vec::new(),
-        );
+    if let Some(ref reviewer) = task.reviewer_seat {
+        if !task.passed_verdict {
+            return emit_failed_land(
+                global,
+                &team.team_id,
+                &actor,
+                *task.clone(),
+                "verdict",
+                format!(
+                    "Task '{}' requires a passing verdict from `{reviewer}`. Run: orcherd verdict {} --verdict pass --body-file <review.md>",
+                    task.task_id, task.task_id
+                ),
+                Vec::new(),
+            );
+        }
+        if task
+            .approved_commit_sha
+            .as_deref()
+            .is_none_or(|s| s.trim().is_empty())
+        {
+            return emit_failed_land(
+                global,
+                &team.team_id,
+                &actor,
+                *task.clone(),
+                "verdict",
+                format!(
+                    "Task '{}' has a passing verdict from `{reviewer}` without a recorded approved commit SHA. Reopen task '{}' and record the reviewed commit SHA on `done`/`verdict` before landing.",
+                    task.task_id, task.task_id
+                ),
+                Vec::new(),
+            );
+        }
     }
 
-    let repo_root = PathBuf::from(&team.workspace_root);
     let resolved_sha = match run_git(&repo_root, &["rev-parse", "--verify", &format!("{sha}^{{commit}}")]) {
         Ok(s) => s,
         Err(err) => {
@@ -216,6 +237,46 @@ pub fn handle_land(args: &[String], global: &GlobalFlags) -> Result<i32, String>
             );
         }
     };
+
+    if let Some(ref reviewer) = task.reviewer_seat
+        && let Some(ref approved_raw) = task.approved_commit_sha
+    {
+        let approved_full = match run_git(
+            &repo_root,
+            &["rev-parse", "--verify", &format!("{approved_raw}^{{commit}}")],
+        ) {
+            Ok(s) => s,
+            Err(err) => {
+                return emit_failed_land(
+                    global,
+                    &team.team_id,
+                    &actor,
+                    *task.clone(),
+                    "verdict",
+                    format!(
+                        "Approved commit `{approved_raw}` from `{reviewer}` was not found in `{}` ({err}). Reopen task '{}' and review an existing commit.",
+                        repo_root.display(),
+                        task.task_id
+                    ),
+                    Vec::new(),
+                );
+            }
+        };
+        if resolved_sha != approved_full {
+            return emit_failed_land(
+                global,
+                &team.team_id,
+                &actor,
+                *task.clone(),
+                "verdict",
+                format!(
+                    "Commit `{resolved_sha}` does not match the commit approved by `{reviewer}` (`{approved_full}`). Land `{approved_full}`, or reopen task '{}' for review of `{resolved_sha}`.",
+                    task.task_id
+                ),
+                Vec::new(),
+            );
+        }
+    }
 
     let has_remote = !no_push && run_git(&repo_root, &["remote", "get-url", &remote]).is_ok();
     if !no_push && !has_remote {
@@ -298,6 +359,7 @@ pub fn handle_land(args: &[String], global: &GlobalFlags) -> Result<i32, String>
         }
     };
 
+    let source_sha = resolved_sha.clone();
     let land_sha = if is_based {
         resolved_sha
     } else {
@@ -318,7 +380,6 @@ pub fn handle_land(args: &[String], global: &GlobalFlags) -> Result<i32, String>
     };
 
     // Bootstrap symlinks/copies in throwaway worktree so project gates can run cleanly.
-    let cfg = load_project_config(&repo_root).unwrap_or_default();
     let symlinks = if team.bootstrap_symlinks.is_empty() {
         &cfg.team.bootstrap_symlinks
     } else {
@@ -404,6 +465,7 @@ pub fn handle_land(args: &[String], global: &GlobalFlags) -> Result<i32, String>
     let mut env = RequestEnvelope::new(Op::TaskLand {
         task_id: task.task_id,
         commit_sha: land_sha,
+        source_commit_sha: Some(source_sha),
         base_branch,
         pushed,
         gates: gate_runs,
@@ -438,6 +500,7 @@ fn emit_failed_land(
         ReceiptData::Task(Box::new(task))
     } else {
         ReceiptData::LandResult {
+            reviewed_commit_sha: task.approved_commit_sha.clone(),
             task: Box::new(task),
             commit_sha: String::new(),
             base_branch: String::new(),

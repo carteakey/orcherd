@@ -573,7 +573,7 @@ pub fn handle_done(args: &[String], global: &GlobalFlags) -> Result<i32, String>
                 i += 1;
                 branch = Some(req_val(args, i, "--branch")?.to_owned());
             }
-            "--commit" => {
+            "--commit" | "--sha" => {
                 i += 1;
                 commit_sha = Some(req_val(args, i, "--commit")?.to_owned());
             }
@@ -591,12 +591,13 @@ pub fn handle_done(args: &[String], global: &GlobalFlags) -> Result<i32, String>
         i += 1;
     }
     let result = read_required_file_or_inline(result_file.as_deref(), result_text, "--result-file")?;
+    let resolved_git = crate::git_ref::resolve_done_git(branch, commit_sha, global)?;
     execute_op(
         Op::Done {
             task_id,
             result,
-            branch,
-            commit_sha,
+            branch: resolved_git.branch,
+            commit_sha: resolved_git.commit_sha,
             outcome,
             force,
         },
@@ -609,6 +610,7 @@ pub fn handle_verdict(args: &[String], global: &GlobalFlags) -> Result<i32, Stri
     let mut verdict = None;
     let mut body_file = None;
     let mut body = None;
+    let mut commit_sha = None;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -631,6 +633,10 @@ pub fn handle_verdict(args: &[String], global: &GlobalFlags) -> Result<i32, Stri
                 i += 1;
                 body = Some(req_val(args, i, "--body")?.to_owned());
             }
+            "--commit" | "--sha" => {
+                i += 1;
+                commit_sha = Some(req_val(args, i, "--commit")?.to_owned());
+            }
             val if !val.starts_with('-') && task_id.is_none() => {
                 task_id = Some(val.to_owned());
             }
@@ -642,11 +648,13 @@ pub fn handle_verdict(args: &[String], global: &GlobalFlags) -> Result<i32, Stri
     let verdict =
         verdict.ok_or_else(|| "`verdict` requires `--verdict pass|fix|escalate`".to_owned())?;
     let body = read_required_file_or_inline(body_file.as_deref(), body, "--body-file")?;
+    let resolved_commit = crate::git_ref::resolve_verdict_commit(commit_sha, global)?;
     execute_op(
         Op::Verdict {
             task_id,
             verdict,
             body,
+            commit_sha: resolved_commit,
         },
         global,
     )

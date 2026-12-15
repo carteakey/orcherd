@@ -858,6 +858,7 @@ fn fix_verdict_then_freeze_and_unfreeze_keeps_task_in_progress_and_refuses_stale
                     task_id: task.task_id.clone(),
                     verdict: VerdictKind::Fix,
                     body: format!("Fix round {round}"),
+                    commit_sha: None,
                 }),
             )
             .unwrap();
@@ -907,6 +908,7 @@ fn fix_verdict_then_freeze_and_unfreeze_keeps_task_in_progress_and_refuses_stale
                 task_id: task.task_id.clone(),
                 verdict: VerdictKind::Pass,
                 body: "Stale pass".to_string(),
+                commit_sha: None,
             }),
         )
         .unwrap_err();

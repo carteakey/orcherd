@@ -325,7 +325,7 @@ fn exec_team_op(conn: &Connection, team_id: &str, actor: &Actor, now: &str, op: 
         Op::Ask { task_id, question, body } => exec_ask(conn, team_id, actor, now, task_id.as_deref(), &question, body.as_deref()),
         Op::Reply { target_id, body } => exec_reply(conn, team_id, actor, now, &target_id, &body),
         Op::Done { task_id, result, branch, commit_sha, outcome, force } => exec_done(conn, team_id, actor, now, task_id.as_deref(), &result, branch.as_deref(), commit_sha.as_deref(), outcome, force),
-        Op::Verdict { task_id, verdict, body } => exec_verdict(conn, team_id, actor, now, &task_id, verdict, &body),
+        Op::Verdict { task_id, verdict, body, commit_sha } => exec_verdict(conn, team_id, actor, now, &task_id, verdict, &body, commit_sha.as_deref()),
         Op::GateList { status } => Ok(OpOutcome::simple(team_id, None, ReceiptData::Gates(list_gates(conn, team_id, status)?))),
         Op::BulletinPost { subject, body, mentions, reply_to, kind } => exec_bulletin_post(conn, team_id, actor, now, subject.as_deref(), &body, &mentions, reply_to.as_deref(), kind.unwrap_or_default()),
         Op::BulletinList { after_seq, limit, include_all, include_archived, peek } => exec_bulletin_list(conn, team_id, actor, after_seq, limit, include_all, include_archived, peek),
@@ -349,7 +349,7 @@ fn exec_team_op(conn: &Connection, team_id: &str, actor: &Actor, now: &str, op: 
         Op::SeatResume { seat } => exec_seat_resume(conn, team_id, actor, now, &seat),
         Op::SeatRegister { seat, role, agent, address } => exec_seat_register(conn, team_id, now, &seat, role, agent.as_deref(), &address),
         Op::TaskReopen { task, spec } => exec_task_reopen(conn, team_id, actor, now, &task, &spec),
-        Op::TaskLand { task_id, commit_sha, base_branch, pushed, gates } => exec_task_land(conn, team_id, actor, now, &task_id, &commit_sha, &base_branch, pushed, gates),
+        Op::TaskLand { task_id, commit_sha, source_commit_sha, base_branch, pushed, gates } => exec_task_land(conn, team_id, actor, now, &task_id, &commit_sha, source_commit_sha.as_deref(), &base_branch, pushed, gates),
         Op::DaemonRecordDoorbell { seat, rung_through_seq, outcome } => exec_daemon_record_doorbell(conn, team_id, now, &seat, rung_through_seq, outcome),
         Op::DaemonEscalate { seat, dispatch_id, stop_reason, detail } => exec_daemon_escalate(conn, team_id, now, &seat, dispatch_id.as_deref(), &stop_reason, &detail),
     }

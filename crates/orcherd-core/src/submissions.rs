@@ -4,7 +4,7 @@ use std::str::FromStr;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::store::{check_reviewer_blindness, map_seat};
 use crate::types::{Actor, DoneOutcome, Seat, Task, TaskSubmission};
 
@@ -153,6 +153,33 @@ pub(crate) fn list_round_submitters(
         .query_map(params![team_id, task_id, review_round], |row| row.get(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows)
+}
+
+/// Validates and normalizes a Git commit SHA (7..=64 ASCII hexadecimal chars, lowercased)
+/// so symbolic refs like `HEAD` or branch names can never be stored as an approved commit.
+pub(crate) fn normalize_commit_sha(raw: &str) -> Result<String> {
+    let trimmed = raw.trim();
+    if trimmed.len() < 7
+        || trimmed.len() > 64
+        || !trimmed.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err(Error::validation(format!(
+            "invalid commit SHA `{trimmed}`: expected 7..=64 hexadecimal characters"
+        )));
+    }
+    Ok(trimmed.to_ascii_lowercase())
+}
+
+/// Returns `true` when `source_sha` matches `approved_sha` (exact match, or a full 40/64-char
+/// commit OID matching an approved hex prefix of at least 7 chars). Never allows a shorter
+/// `source_sha` to match a longer `approved_sha`.
+pub(crate) fn commit_sha_matches_approved(source_sha: &str, approved_sha: &str) -> bool {
+    let src = source_sha.trim().to_ascii_lowercase();
+    let app = approved_sha.trim().to_ascii_lowercase();
+    if src == app {
+        return true;
+    }
+    matches!(src.len(), 40 | 64) && app.len() >= 7 && app.len() < src.len() && src.starts_with(&app)
 }
 
 /// Rejects `reviewer` if it matches the task's `submitted_by` or any recorded submitter

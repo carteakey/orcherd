@@ -863,10 +863,10 @@ fn preflight_exit_status_and_git_root_config_walk() {
     let sub = repo.join("crates").join("app");
     fs::create_dir_all(repo.join(".git")).unwrap();
     fs::create_dir_all(&sub).unwrap();
-    assert_eq!(resolve_agent_binary("custom", &sub), "custom");
+    assert_eq!(resolve_agent_binary("custom", &sub).unwrap(), "custom");
 
     fs::write(repo.join(".orcherd.toml"), "[agents.custom]\nargv = [\"repo-custom-bin\", \"--flag\"]\n").unwrap();
-    assert_eq!(resolve_agent_binary("custom", &sub), "repo-custom-bin");
+    assert_eq!(resolve_agent_binary("custom", &sub).unwrap(), "repo-custom-bin");
 }
 
 #[test]

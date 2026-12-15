@@ -7,7 +7,7 @@ use rusqlite::{Connection, ErrorCode, Transaction, TransactionBehavior};
 use crate::error::{Error, Result};
 
 /// Current supported SQLite schema version (`PRAGMA user_version`).
-pub const SCHEMA_VERSION: u32 = 9;
+pub const SCHEMA_VERSION: u32 = 10;
 
 const SCHEMA_V1_DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS teams (
@@ -339,6 +339,10 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
         // v9: track actual submitter on tasks and per-review-round submission history.
         add_column_if_missing(&tx, "tasks", "submitted_by", "TEXT")?;
         tx.execute_batch(TASK_SUBMISSIONS_V9_DDL)?;
+    }
+    if found < 10 {
+        // v10: bind PASS verdicts to the reviewed commit SHA for `orcherd land`.
+        add_column_if_missing(&tx, "tasks", "approved_commit_sha", "TEXT")?;
     }
     tx.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
     tx.commit()?;

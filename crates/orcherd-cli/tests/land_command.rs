@@ -77,9 +77,9 @@ impl LandHarness {
         h
     }
 
-    fn run(&self, args: &[&str]) -> Output {
+    fn run_in(&self, cwd: &Path, args: &[&str]) -> Output {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_orcherd"));
-        cmd.current_dir(&self.repo)
+        cmd.current_dir(cwd)
             .args(args)
             .env("ORCHERD_STATE_DIR", &self.state_dir)
             .env("ORCHERD_NO_AUTO_DAEMON", "1")
@@ -101,8 +101,12 @@ impl LandHarness {
         cmd.output().unwrap()
     }
 
-    fn run_json(&self, args: &[&str]) -> (i32, Value) {
-        let out = self.run(args);
+    fn run(&self, args: &[&str]) -> Output {
+        self.run_in(&self.repo, args)
+    }
+
+    fn run_json_in(&self, cwd: &Path, args: &[&str]) -> (i32, Value) {
+        let out = self.run_in(cwd, args);
         let code = out.status.code().unwrap_or(-1);
         let val: Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
             panic!(
@@ -112,6 +116,10 @@ impl LandHarness {
             )
         });
         (code, val)
+    }
+
+    fn run_json(&self, args: &[&str]) -> (i32, Value) {
+        self.run_json_in(&self.repo, args)
     }
 }
 
@@ -190,18 +198,20 @@ fn land_enforces_verdict_and_gates_rebases_pushes_completes_and_replays_idempote
         "{no_verdict}"
     );
 
-    // Record worker done + reviewer PASS verdict.
+    // Record worker done (on exact feature commit) + reviewer PASS verdict.
     let (code, _) = h.run_json(&[
         "--as",
         "worker1",
         "done",
         &task_id,
+        "--commit",
+        &feat_sha,
         "--result",
         "Added hello.txt",
         "--json",
     ]);
     assert_eq!(code, 0);
-    let (code, _) = h.run_json(&[
+    let (code, passed) = h.run_json(&[
         "--as",
         "reviewer",
         "verdict",
@@ -213,6 +223,10 @@ fn land_enforces_verdict_and_gates_rebases_pushes_completes_and_replays_idempote
         "--json",
     ]);
     assert_eq!(code, 0);
+    assert_eq!(
+        passed["data"]["value"]["task"]["approved_commit_sha"].as_str(),
+        Some(feat_sha.as_str())
+    );
 
     // 3. Not based on origin/main without `--rebase` -> refuses with failed_stage = "ancestry".
     let (code, stale) = h.run_json(&["land", &task_id, "--sha", &feat_sha, "--json"]);
@@ -263,6 +277,20 @@ fn land_enforces_verdict_and_gates_rebases_pushes_completes_and_replays_idempote
         .as_str()
         .unwrap()
         .to_owned();
+    assert_ne!(landed_sha, feat_sha, "rebase must produce a new commit SHA");
+    assert_eq!(
+        landed["data"]["value"]["reviewed_commit_sha"].as_str(),
+        Some(feat_sha.as_str()),
+        "rebased land must record the reviewed source SHA alongside the resulting SHA"
+    );
+    assert_eq!(
+        landed["data"]["value"]["task"]["approved_commit_sha"].as_str(),
+        Some(feat_sha.as_str())
+    );
+    assert_eq!(
+        landed["data"]["value"]["task"]["commit_sha"].as_str(),
+        Some(landed_sha.as_str())
+    );
     assert_eq!(landed["data"]["value"]["pushed"].as_bool(), Some(true));
     assert_eq!(
         git(&h.bare, &["rev-parse", "refs/heads/main"]),
@@ -276,15 +304,15 @@ fn land_enforces_verdict_and_gates_rebases_pushes_completes_and_replays_idempote
     );
     assert!(h.repo.join("untracked.tmp").is_file());
 
-    // Bulletin has the landing post with the exact landed SHA.
+    // Bulletin has the landing post with both the landed SHA and the reviewed source SHA.
     let (code, posts) = h.run_json(&["bulletin", "list", "--all", "--json"]);
     assert_eq!(code, 0);
     let posts_arr = posts["data"]["value"].as_array().unwrap();
     assert!(
         posts_arr.iter().any(|p| p["body"]
             .as_str()
-            .is_some_and(|b| b.contains(&landed_sha))),
-        "expected bulletin post mentioning landed SHA {landed_sha}: {posts_arr:?}"
+            .is_some_and(|b| b.contains(&landed_sha) && b.contains(&feat_sha))),
+        "expected bulletin post mentioning both landed SHA {landed_sha} and reviewed SHA {feat_sha}: {posts_arr:?}"
     );
 
     // 6. Idempotent replay with the same `--request-id` returns the original receipt cleanly.
@@ -300,5 +328,459 @@ fn land_enforces_verdict_and_gates_rebases_pushes_completes_and_replays_idempote
     ]);
     assert_eq!(code, 0);
     assert_eq!(replay["data"]["value"]["commit_sha"], landed["data"]["value"]["commit_sha"]);
+    assert_eq!(
+        replay["data"]["value"]["reviewed_commit_sha"],
+        landed["data"]["value"]["reviewed_commit_sha"]
+    );
     assert_eq!(replay["data"]["value"]["post_id"], landed["data"]["value"]["post_id"]);
+}
+
+/// Regression test for `REPO-REVIEW.md#P0-2`:
+/// Worker submits commit A, reviewer passes commit A, branch moves to unreviewed commit B ->
+/// `land --no-push` must refuse without moving `main`.
+#[test]
+fn land_refuses_unreviewed_commit_after_branch_moves_without_moving_main() {
+    let h = LandHarness::new();
+    let main_before = git(&h.repo, &["rev-parse", "refs/heads/main"]);
+
+    let worker_wt = h._tmp.path().join("worker-wt");
+    git(
+        &h.repo,
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "feat/reviewed-a",
+            worker_wt.to_str().unwrap(),
+            "main",
+        ],
+    );
+    fs::write(worker_wt.join("a.txt"), "commit A\n").unwrap();
+    git(&worker_wt, &["add", "a.txt"]);
+    git(&worker_wt, &["commit", "-m", "commit A"]);
+    let commit_a = git(&worker_wt, &["rev-parse", "HEAD"]);
+
+    let (code, created) = h.run_json(&[
+        "task",
+        "create",
+        "--title",
+        "Reviewed commit A only",
+        "--spec",
+        "Add a.txt",
+        "--assign",
+        "worker1",
+        "--reviewer",
+        "reviewer",
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    let task_id = created["data"]["value"]["task_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // Worker submits `done` from its feature worktree without `--commit`: HEAD (commit A) is captured automatically.
+    let (code, done_rec) = h.run_json_in(
+        &worker_wt,
+        &[
+            "--as",
+            "worker1",
+            "--team",
+            "land-crew",
+            "done",
+            &task_id,
+            "--result",
+            "Submitted commit A",
+            "--json",
+        ],
+    );
+    assert_eq!(code, 0, "{done_rec}");
+    assert_eq!(
+        done_rec["data"]["value"]["task"]["commit_sha"].as_str(),
+        Some(commit_a.as_str())
+    );
+
+    // Designated reviewer passes commit A.
+    let (code, pass_rec) = h.run_json(&[
+        "--as",
+        "reviewer",
+        "verdict",
+        &task_id,
+        "--verdict",
+        "pass",
+        "--body",
+        "Approved commit A",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{pass_rec}");
+    assert_eq!(
+        pass_rec["data"]["value"]["task"]["approved_commit_sha"].as_str(),
+        Some(commit_a.as_str())
+    );
+
+    // Branch advances to unreviewed commit B after PASS verdict.
+    fs::write(worker_wt.join("b.txt"), "unreviewed commit B\n").unwrap();
+    git(&worker_wt, &["add", "b.txt"]);
+    git(&worker_wt, &["commit", "-m", "unreviewed commit B"]);
+    let commit_b = git(&worker_wt, &["rev-parse", "HEAD"]);
+    assert_ne!(commit_a, commit_b);
+
+    // Attempting `land --no-push` with commit B (by SHA or moved branch name) MUST refuse and leave `main` untouched.
+    for target in [commit_b.as_str(), "feat/reviewed-a"] {
+        let (code, refused) = h.run_json(&[
+            "land",
+            &task_id,
+            "--sha",
+            target,
+            "--no-push",
+            "--json",
+        ]);
+        assert_eq!(code, 1, "expected refusal for `{target}`, got {refused}");
+        assert_eq!(refused["failed_stage"].as_str(), Some("verdict"));
+        assert!(
+            refused["next"]
+                .as_str()
+                .is_some_and(|n| n.contains(&commit_b) && n.contains(&commit_a)),
+            "expected mismatch detail naming both SHAs: {refused}"
+        );
+        assert_eq!(
+            git(&h.repo, &["rev-parse", "refs/heads/main"]),
+            main_before,
+            "`main` must not move when landing unreviewed `{target}`"
+        );
+    }
+
+    // Landing the exact approved commit A succeeds and advances `main` to commit A (not B).
+    let (code, landed) = h.run_json(&[
+        "land",
+        &task_id,
+        "--sha",
+        &commit_a,
+        "--no-push",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{landed}");
+    assert_eq!(
+        git(&h.repo, &["rev-parse", "refs/heads/main"]),
+        commit_a
+    );
+}
+
+/// Regression test for `REPO-REVIEW.md#P0-3`:
+/// Repo with a configured failing gate + invalid TOML syntax in `.orcherd.toml` must fail closed
+/// with a config error for both explicit `--team` and inferred team selection without moving `main`.
+#[test]
+fn land_fails_closed_on_invalid_orcherd_toml_with_explicit_and_inferred_team() {
+    let h = LandHarness::new();
+    let main_before = git(&h.repo, &["rev-parse", "refs/heads/main"]);
+
+    let worker_wt = h._tmp.path().join("worker-wt");
+    git(
+        &h.repo,
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "feat/config-guard",
+            worker_wt.to_str().unwrap(),
+            "main",
+        ],
+    );
+    fs::write(worker_wt.join("change.txt"), "approved change\n").unwrap();
+    git(&worker_wt, &["add", "change.txt"]);
+    git(&worker_wt, &["commit", "-m", "approved change"]);
+    let commit_a = git(&worker_wt, &["rev-parse", "HEAD"]);
+
+    let (code, created) = h.run_json(&[
+        "task",
+        "create",
+        "--title",
+        "Config fail-closed task",
+        "--spec",
+        "Add change.txt",
+        "--assign",
+        "worker1",
+        "--reviewer",
+        "reviewer",
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    let task_id = created["data"]["value"]["task_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let (code, _) = h.run_json(&[
+        "--as",
+        "worker1",
+        "done",
+        &task_id,
+        "--commit",
+        &commit_a,
+        "--result",
+        "Done",
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    let (code, _) = h.run_json(&[
+        "--as",
+        "reviewer",
+        "verdict",
+        &task_id,
+        "--verdict",
+        "pass",
+        "--body",
+        "Approved",
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+
+    // 1. Failing gate + unrelated TOML syntax error -> must fail closed for BOTH inferred and explicit `--team`.
+    let cfg_path = h.repo.join(".orcherd.toml");
+    fs::write(
+        &cfg_path,
+        "[team]\nname = \"land-crew\"\nland_gates = [\"false\"]\nbroken = [\n",
+    )
+    .unwrap();
+
+    for (label, args) in [
+        (
+            "inferred team",
+            vec!["land", &task_id, "--sha", &commit_a, "--no-push", "--json"],
+        ),
+        (
+            "explicit --team",
+            vec![
+                "--team",
+                "land-crew",
+                "land",
+                &task_id,
+                "--sha",
+                &commit_a,
+                "--no-push",
+                "--json",
+            ],
+        ),
+    ] {
+        let (code, err_json) = h.run_json(&args);
+        assert_eq!(code, 1, "{label}: expected failure, got {err_json}");
+        assert_eq!(err_json["ok"].as_bool(), Some(false), "{label}: {err_json}");
+        assert!(
+            err_json["error"]
+                .as_str()
+                .is_some_and(|e| e.contains(".orcherd.toml") && e.contains("parse")),
+            "{label}: expected config parse error, got {err_json}"
+        );
+        assert_eq!(
+            git(&h.repo, &["rev-parse", "refs/heads/main"]),
+            main_before,
+            "{label}: `main` must remain untouched on invalid `.orcherd.toml`"
+        );
+    }
+
+    // 2. Invalid field type in `.orcherd.toml` also fails closed with explicit `--team`.
+    fs::write(&cfg_path, "[team]\nland_gates = \"false\"\n").unwrap();
+    let (code, type_err) = h.run_json(&[
+        "--team",
+        "land-crew",
+        "land",
+        &task_id,
+        "--sha",
+        &commit_a,
+        "--no-push",
+        "--json",
+    ]);
+    assert_eq!(code, 1, "{type_err}");
+    assert_eq!(type_err["ok"].as_bool(), Some(false));
+    assert!(
+        type_err["error"]
+            .as_str()
+            .is_some_and(|e| e.contains(".orcherd.toml") && e.contains("parse")),
+        "{type_err}"
+    );
+    assert_eq!(git(&h.repo, &["rev-parse", "refs/heads/main"]), main_before);
+
+    // 3. Valid `.orcherd.toml` with the failing gate enforces the gate and still refuses to move `main`.
+    fs::write(&cfg_path, "[team]\nname = \"land-crew\"\nland_gates = [\"false\"]\n").unwrap();
+    let (code, gate_fail) = h.run_json(&[
+        "--team",
+        "land-crew",
+        "land",
+        &task_id,
+        "--sha",
+        &commit_a,
+        "--no-push",
+        "--json",
+    ]);
+    assert_eq!(code, 1, "{gate_fail}");
+    assert_eq!(gate_fail["failed_stage"].as_str(), Some("gates"));
+    assert_eq!(git(&h.repo, &["rev-parse", "refs/heads/main"]), main_before);
+
+    // 4. When `.orcherd.toml` is genuinely absent (`NotFound`), defaults apply and landing succeeds.
+    fs::remove_file(&cfg_path).unwrap();
+    let (code, landed) = h.run_json(&[
+        "--team",
+        "land-crew",
+        "land",
+        &task_id,
+        "--sha",
+        &commit_a,
+        "--no-push",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{landed}");
+    assert_eq!(git(&h.repo, &["rev-parse", "refs/heads/main"]), commit_a);
+}
+
+#[test]
+fn done_rejects_ambiguous_worktree_head_and_rebase_gates_check_resulting_commit() {
+    let h = LandHarness::new();
+
+    // Prepare a spawned worker seat with its own child worktree (`worker_wt`), then advance it to commit A.
+    let (code, created) = h.run_json(&[
+        "task",
+        "create",
+        "--title",
+        "Rebase gate check",
+        "--spec",
+        "Add feature.txt",
+        "--assign",
+        "worker1",
+        "--reviewer",
+        "reviewer",
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    let task_id = created["data"]["value"]["task_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let (code, spawned) = h.run_json(&[
+        "spawn",
+        "--seat",
+        "worker1",
+        "--task",
+        &task_id,
+        "--worktree",
+        "new-child",
+        "--no-launch",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{spawned}");
+    let worker_wt = PathBuf::from(
+        spawned["data"]["value"]["seat"]["worktree_path"]
+            .as_str()
+            .unwrap(),
+    );
+    fs::write(worker_wt.join("feature.txt"), "feature\n").unwrap();
+    git(&worker_wt, &["add", "feature.txt"]);
+    git(&worker_wt, &["commit", "-m", "add feature"]);
+    let commit_a = git(&worker_wt, &["rev-parse", "HEAD"]);
+
+    // Worker reads its inbox before completing.
+    let (code, _) = h.run_json(&["--as", "worker1", "inbox", "--json"]);
+    assert_eq!(code, 0);
+
+    // Running `done` from the main checkout (`h.repo` on `main` != commit A) without `--commit`
+    // must fail with an explicit ambiguity error rather than silently recording `main`.
+    let (code, ambig) = h.run_json(&[
+        "--as",
+        "worker1",
+        "done",
+        &task_id,
+        "--result",
+        "Built feature",
+        "--json",
+    ]);
+    assert_eq!(code, 1, "expected ambiguity error, got {ambig}");
+    assert!(
+        ambig["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("ambiguous commit SHA") && e.contains("--commit")),
+        "{ambig}"
+    );
+
+    // Passing `--commit` (or running from `worker_wt`) resolves cleanly, and reviewer passes.
+    let (code, done_ok) = h.run_json_in(
+        &worker_wt,
+        &[
+            "--as",
+            "worker1",
+            "--team",
+            "land-crew",
+            "done",
+            &task_id,
+            "--result",
+            "Built feature",
+            "--json",
+        ],
+    );
+    assert_eq!(code, 0, "{done_ok}");
+    assert_eq!(
+        done_ok["data"]["value"]["task"]["commit_sha"].as_str(),
+        Some(commit_a.as_str())
+    );
+    let (code, _) = h.run_json(&[
+        "--as",
+        "reviewer",
+        "verdict",
+        &task_id,
+        "--verdict",
+        "pass",
+        "--body",
+        "LGTM",
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+
+    // Advance local `main` with an unrelated commit (`upstream.txt`) so `--rebase` creates a new commit A'.
+    fs::write(h.repo.join("upstream.txt"), "from main\n").unwrap();
+    git(&h.repo, &["add", "upstream.txt"]);
+    git(&h.repo, &["commit", "-m", "upstream main commit"]);
+    let main_before = git(&h.repo, &["rev-parse", "refs/heads/main"]);
+
+    // A gate checking BOTH `upstream.txt` and `feature.txt` only passes on the rebased commit A'.
+    // First confirm a failing gate on A' refuses without moving `main`.
+    let (code, red) = h.run_json(&[
+        "land",
+        &task_id,
+        "--sha",
+        &commit_a,
+        "--rebase",
+        "--no-push",
+        "--gate",
+        "test -f upstream.txt && test -f missing.txt",
+        "--json",
+    ]);
+    assert_eq!(code, 1, "{red}");
+    assert_eq!(red["failed_stage"].as_str(), Some("gates"));
+    assert_eq!(git(&h.repo, &["rev-parse", "refs/heads/main"]), main_before);
+
+    // Passing gate on rebased commit A' lands cleanly and records both reviewed SHA (A) and resulting SHA (A').
+    let (code, landed) = h.run_json(&[
+        "land",
+        &task_id,
+        "--sha",
+        &commit_a,
+        "--rebase",
+        "--no-push",
+        "--gate",
+        "test -f upstream.txt && test -f feature.txt",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{landed}");
+    let rebased_sha = landed["data"]["value"]["commit_sha"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_ne!(rebased_sha, commit_a);
+    assert_eq!(
+        landed["data"]["value"]["reviewed_commit_sha"].as_str(),
+        Some(commit_a.as_str())
+    );
+    assert_eq!(
+        git(&h.repo, &["rev-parse", "refs/heads/main"]),
+        rebased_sha
+    );
 }

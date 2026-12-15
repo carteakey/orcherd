@@ -24,6 +24,7 @@ pub mod daemon_proc;
 pub mod error;
 pub use error::{Error, Result};
 pub mod freeze;
+pub mod git_ref;
 pub mod herdr_space;
 pub mod identity;
 pub mod keepalive;

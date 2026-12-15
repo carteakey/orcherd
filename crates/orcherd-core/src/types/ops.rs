@@ -159,6 +159,8 @@ pub enum Op {
     TaskLand {
         task_id: String,
         commit_sha: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source_commit_sha: Option<String>,
         base_branch: String,
         #[serde(default)]
         pushed: bool,
@@ -199,6 +201,8 @@ pub enum Op {
         task_id: String,
         verdict: VerdictKind,
         body: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        commit_sha: Option<String>,
     },
     GateList {
         status: Option<GateStatus>,
@@ -424,6 +428,8 @@ pub enum ReceiptData {
     LandResult {
         task: Box<Task>,
         commit_sha: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reviewed_commit_sha: Option<String>,
         base_branch: String,
         pushed: bool,
         gates: Vec<GateRun>,

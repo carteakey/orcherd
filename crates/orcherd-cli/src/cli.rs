@@ -591,9 +591,8 @@ pub(crate) fn execute_op(op: Op, global: &GlobalFlags) -> Result<i32, String> {
 fn handle_status(global: &GlobalFlags) -> Result<i32, String> {
     let mut receipt = run_op_raw(Op::Status, global)?;
     if let orcherd_core::ReceiptData::TeamStatus(ref mut proj) = receipt.data {
-        if let Ok(cfg) = worktree::load_project_config(Path::new(&proj.team.workspace_root)) {
-            proj.max_warm_turns = cfg.max_warm_turns();
-        }
+        let cfg = worktree::load_project_config(Path::new(&proj.team.workspace_root))?;
+        proj.max_warm_turns = cfg.max_warm_turns();
         if let Ok(ep) = orcherd_hc::Endpoint::resolve_env()
             && let Ok(core) = orcherd_hc::Core::connect(&ep)
             && let Ok(listed) = core.list(false)

@@ -285,6 +285,8 @@ pub struct Task {
     #[serde(default)]
     pub passed_verdict: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved_commit_sha: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub submitted_by: Option<String>,
 }
 
