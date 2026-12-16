@@ -7,7 +7,7 @@ use rusqlite::{Connection, ErrorCode, Transaction, TransactionBehavior};
 use crate::error::{Error, Result};
 
 /// Current supported SQLite schema version (`PRAGMA user_version`).
-pub const SCHEMA_VERSION: u32 = 8;
+pub const SCHEMA_VERSION: u32 = 9;
 
 const SCHEMA_V1_DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS teams (
@@ -335,6 +335,11 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
         // v8: allow `'peer'` in `seats.role` for lightweight remote/non-seat peer registration (#21).
         migrate_v8_seats_peer_role(&tx)?;
     }
+    if found < 9 {
+        // v9: track actual submitter on tasks and per-review-round submission history.
+        add_column_if_missing(&tx, "tasks", "submitted_by", "TEXT")?;
+        tx.execute_batch(TASK_SUBMISSIONS_V9_DDL)?;
+    }
     tx.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
     tx.commit()?;
 
@@ -477,3 +482,21 @@ fn migrate_v8_seats_peer_role(conn: &Connection) -> Result<()> {
     )?;
     Ok(())
 }
+
+const TASK_SUBMISSIONS_V9_DDL: &str = r#"
+CREATE TABLE IF NOT EXISTS task_submissions (
+    seq                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id             TEXT NOT NULL,
+    team_id             TEXT NOT NULL,
+    review_round        INTEGER NOT NULL,
+    submitter_seat      TEXT NOT NULL,
+    submitter_agent     TEXT,
+    outcome             TEXT NOT NULL DEFAULT 'succeeded'
+                        CHECK(outcome IN ('succeeded', 'partial', 'failed')),
+    branch              TEXT,
+    commit_sha          TEXT,
+    submitted_at        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_task_submissions_task_round
+    ON task_submissions(team_id, task_id, review_round, seq);
+"#;

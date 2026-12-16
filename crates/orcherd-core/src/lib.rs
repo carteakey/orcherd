@@ -5,6 +5,7 @@ pub mod budget;
 pub mod error;
 pub mod schema;
 pub mod store;
+pub(crate) mod submissions;
 pub mod templates;
 pub mod types;
 
@@ -21,6 +22,8 @@ mod tests_team;
 #[cfg(test)]
 mod tests_review_spawn;
 #[cfg(test)]
+mod tests_review_enforcement;
+#[cfg(test)]
 mod tests_concurrency;
 
 pub use apply::{apply, apply_with_replay};
@@ -33,6 +36,6 @@ pub use types::{
     Actor, Address, AuditRow, BudgetOverrun, Confidence, DEFAULT_SEAT_WIP_LIMIT, Dispatch,
     DispatchState, DoneOutcome, Doorbell, DoorbellOutcome, Finding, Gate, GateKind, GateRun,
     GateStatus, InboxItem, InboxKind, ModelCheck, ModelCheckStatus, Op, Post, PostKind, Receipt,
-    ReceiptData, RequestEnvelope, Seat, SeatRole, Task, TaskPriority, TaskStatus, Team,
-    TeamProjection, TemplateKind, VerdictKind,
+    ReceiptData, RequestEnvelope, Seat, SeatRole, Task, TaskPriority, TaskStatus, TaskSubmission,
+    Team, TeamProjection, TemplateKind, VerdictKind,
 };

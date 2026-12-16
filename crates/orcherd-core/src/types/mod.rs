@@ -284,6 +284,26 @@ pub struct Task {
     pub gates: Vec<String>,
     #[serde(default)]
     pub passed_verdict: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub submitted_by: Option<String>,
+}
+
+/// A recorded `done` submission for a task review round (`task_submissions` table).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskSubmission {
+    pub seq: i64,
+    pub task_id: String,
+    pub team_id: String,
+    pub review_round: u32,
+    pub submitter_seat: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub submitter_agent: Option<String>,
+    pub outcome: DoneOutcome,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_sha: Option<String>,
+    pub submitted_at: String,
 }
 
 /// Outcome of a single verification gate command run by `orcherd land` (#5).

@@ -291,7 +291,7 @@ pub(super) fn exec_task_reopen(conn: &Connection, team_id: &str, actor: &Actor, 
         return Err(Error::validation(format!("task '{}' has no assignee to reopen it for; use `task assign`", task.task_id)));
     };
     conn.execute(
-        "UPDATE tasks SET status = 'assigned', spec = ?1, started_at = NULL, passed_verdict = 0, completed_at = NULL, updated_at = ?2 WHERE task_id = ?3",
+        "UPDATE tasks SET status = 'assigned', spec = ?1, started_at = NULL, passed_verdict = 0, submitted_by = NULL, completed_at = NULL, updated_at = ?2 WHERE task_id = ?3",
         params![spec, now, task.task_id],
     )?;
     let subject = format!("Reopened (review round {}): {}", task.review_round, task.title);
