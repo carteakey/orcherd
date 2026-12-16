@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.3.2 (2026-12-15)
+
+Trustworthy review and landing enforcement, unified task lifecycle guards, declarative agent process matching, and collision-free multi-team terminal names.
+
+Store schema: v8 → v10 (additive migration on open: adds `tasks.submitted_by`, `task_submissions`, and `tasks.approved_commit_sha`). Existing stores upgrade automatically on first open; legacy `PASS` tasks lacking `approved_commit_sha` fail closed at `orcherd land` time until reopened and re-reviewed with a commit SHA.
+
+### Security & Workflow Enforcement
+
+- **Submitter identity & designated reviewer enforcement (#81):** `orcherd done` rejects non-assigned callers on assigned tasks and records `submitted_by` plus per-round `task_submissions`; `orcherd verdict` enforces the designated `reviewer_seat` (fail-closed) and blocks self-review by any current-round submitter even after ownership reassignment.
+- **Commit-SHA-bound approvals & fail-closed `.orcherd.toml` (#82):** `orcherd done` resolves `commit_sha`/`branch` from `--commit`, `--branch`, or worktree `HEAD`, `orcherd verdict --verdict pass [--commit <sha>]` binds `approved_commit_sha`, and `orcherd land` verifies the requested commit matches `approved_commit_sha` (recording both reviewed and landed SHAs on `--rebase`) and fails closed on unreadable, unparseable, or invalid `.orcherd.toml` before touching any Git ref.
+- **Unified dependency guards & explicit reopening (#83):** `spawn --task`, `retry` (`--retry-of`), `task claim`, and `task update --status ready|assigned|in_progress` all enforce prerequisite completion atomically; `task update --status` refuses finished tasks (`completed`/`failed`/`cancelled`) while keeping priority-only edits intact, routing revivals through `task reopen`.
+
+### Fixes & Improvements
+
+- **Declarative agent process matching (#79, #84):** `orcherd-hc` and `orcherd daemon` now prefer `herdr-core`'s structured OSC 7501 `status.app` and support declarative `[agents.<id>].process_globs` (plus configured `argv[0]`) in `.orcherd.toml`, fixing false exit detection for wrapper binaries like `vibe-rs` while still detecting real exit-to-shell transitions.
+- **Team-namespaced `hc` terminal names (#80, #84):** `orcherd spawn` derives deterministic, 32-char-bounded `<team_slug>-<6hex>-<seat>` terminal names so simultaneous teams on the same host never collide on shared seat names.
+- **Bundled skills lockstep:** updated `skills/orcherd/*` for review/landing enforcement, explicit `task reopen`, declarative `process_globs`, fail-closed `.orcherd.toml`, and builder/writer separation.
+
 ## v0.3.1 (2026-12-10)
 
 Leaner receipts, smoother seat lifecycle, Muse Code & `pi` harness support, and a clear harness boundary.
