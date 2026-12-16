@@ -20,6 +20,26 @@ pub enum Error {
     #[error("json error: {0}")]
     Json(#[from] serde_json::Error),
 
+    #[error("failed to read project config `{path}`: {source}", path = path.display())]
+    ConfigRead {
+        path: std::path::PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+
+    #[error("failed to parse project config `{path}`: {source}", path = path.display())]
+    ConfigParse {
+        path: std::path::PathBuf,
+        #[source]
+        source: toml::de::Error,
+    },
+
+    #[error("invalid project config `{path}`: {detail}", path = path.display())]
+    ConfigInvalid {
+        path: std::path::PathBuf,
+        detail: String,
+    },
+
     #[error("usage error: {0}")]
     Usage(String),
 

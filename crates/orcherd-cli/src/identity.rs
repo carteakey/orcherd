@@ -220,17 +220,15 @@ pub(crate) fn resolve_team_ref_in(
 /// Walks up from `cwd` to the enclosing git root (inclusive) looking for `.orcherd.toml`'s `[team] name`.
 fn team_name_from_project_config(cwd: &Path) -> Result<Option<String>, String> {
     for dir in cwd.ancestors() {
-        if dir.join(".orcherd.toml").is_file() {
-            let cfg = worktree::load_project_config(dir)?;
-            if let Some(name) = cfg
+        if let Some(cfg) = worktree::load_project_config_if_present(dir)?
+            && let Some(name) = cfg
                 .team
                 .name
                 .as_deref()
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-            {
-                return Ok(Some(name.to_owned()));
-            }
+        {
+            return Ok(Some(name.to_owned()));
         }
         // Stop at the repo or worktree root so a parent directory's config cannot leak in.
         if dir.join(".git").exists() {

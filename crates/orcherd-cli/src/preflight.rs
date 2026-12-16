@@ -62,14 +62,13 @@ pub fn handle_preflight(args: &[String], global: &GlobalFlags) -> Result<i32, St
     }
 
     let agent = agent.ok_or_else(|| "`orcherd preflight` requires `--agent <id>`".to_owned())?;
-    let binary = env::current_dir()
-        .map(|cwd| resolve_agent_binary(&agent, &cwd))
-        .unwrap_or_else(|_| {
-            agent_argv::build_agent_argv(&agent, None, None, &Default::default())
-                .into_iter()
-                .next()
-                .unwrap_or_else(|| agent.clone())
-        });
+    let binary = match env::current_dir() {
+        Ok(cwd) => resolve_agent_binary(&agent, &cwd)?,
+        Err(_) => agent_argv::build_agent_argv(&agent, None, None, &Default::default())
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| agent.clone()),
+    };
 
     let hc = probe_hc(&binary, machine.as_deref());
     let shell = probe_shell(&binary);
@@ -78,10 +77,10 @@ pub fn handle_preflight(args: &[String], global: &GlobalFlags) -> Result<i32, St
     Ok(if report_is_ok(&report) { 0 } else { 1 })
 }
 
-pub(crate) fn resolve_agent_binary(agent: &str, cwd: &Path) -> String {
-    let project_cfg = worktree::load_project_config_up_to_git_root(cwd).unwrap_or_default();
+pub(crate) fn resolve_agent_binary(agent: &str, cwd: &Path) -> crate::Result<String> {
+    let project_cfg = worktree::load_project_config_up_to_git_root(cwd)?;
     let argv = agent_argv::build_agent_argv(agent, None, None, &project_cfg.agents);
-    argv.into_iter().next().unwrap_or_else(|| agent.to_owned())
+    Ok(argv.into_iter().next().unwrap_or_else(|| agent.to_owned()))
 }
 
 pub(crate) fn report_is_ok(report: &PreflightReport) -> bool {

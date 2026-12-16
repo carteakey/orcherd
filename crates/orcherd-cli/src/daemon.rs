@@ -326,16 +326,23 @@ pub fn tick_once(
         }
 
         let listed_terminals = core.and_then(|c| c.list(false).ok()).map(|l| l.terminals);
-        let project_cfg = crate::worktree::load_project_config(Path::new(&proj.team.workspace_root))
-            .unwrap_or_default();
+        let project_cfg = match crate::worktree::load_project_config(Path::new(&proj.team.workspace_root)) {
+            Ok(cfg) => Some(cfg),
+            Err(err) => {
+                eprintln!("orcherd daemon: {err}");
+                None
+            }
+        };
         let tick_now = Instant::now();
-        let _ = backoff.retention.maybe_sweep(
-            store,
-            &team_id,
-            &project_cfg,
-            tick_now,
-            chrono::Utc::now(),
-        );
+        if let Some(ref cfg) = project_cfg {
+            let _ = backoff.retention.maybe_sweep(
+                store,
+                &team_id,
+                cfg,
+                tick_now,
+                chrono::Utc::now(),
+            );
+        }
 
         // Flag newly overrunning budgeted tasks once to the supervisor (#4).
         let active_overrun_keys: BTreeSet<(String, String)> = proj
@@ -399,7 +406,9 @@ pub fn tick_once(
                         backoff.keepalive.maybe_ping(
                             &proj,
                             seat,
-                            project_cfg.keepalive_interval(&seat.name),
+                            project_cfg
+                                .as_ref()
+                                .and_then(|cfg| cfg.keepalive_interval(&seat.name)),
                             false,
                             listed_terminals.as_deref(),
                             core,

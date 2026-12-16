@@ -267,26 +267,6 @@ fn task_create_assign_list_show_status_done_verdict_and_land_compact_and_full() 
     assert_task_full(listed_full_task, spec_v2, None);
 
     // 6. `done --json` and `verdict --json` omit bodies and emit `spec_bytes` + `result_bytes`.
-    let (code, done_rec) = h.run_json(
-        &[
-            "--as",
-            "worker1",
-            "done",
-            &task_id,
-            "--result",
-            result_body,
-            "--json",
-        ],
-        &[],
-    );
-    assert_eq!(code, 0);
-    assert_task_compact(
-        &done_rec["data"]["value"]["task"],
-        spec_v2,
-        Some(result_body),
-    );
-
-    // Failed `land` (before gates, `failed_stage: "verdict"`) omits bodies and keeps `next`.
     let worker_wt = h._tmp.path().join("feat-wt");
     git(
         &h.repo,
@@ -304,6 +284,28 @@ fn task_create_assign_list_show_status_done_verdict_and_land_compact_and_full() 
     git(&worker_wt, &["commit", "-m", "add feature"]);
     let feat_sha = git(&worker_wt, &["rev-parse", "HEAD"]);
 
+    let (code, done_rec) = h.run_json(
+        &[
+            "--as",
+            "worker1",
+            "done",
+            &task_id,
+            "--commit",
+            &feat_sha,
+            "--result",
+            result_body,
+            "--json",
+        ],
+        &[],
+    );
+    assert_eq!(code, 0);
+    assert_task_compact(
+        &done_rec["data"]["value"]["task"],
+        spec_v2,
+        Some(result_body),
+    );
+
+    // Failed `land` (before gates, `failed_stage: "verdict"`) omits bodies and keeps `next`.
     let (code, failed_land) = h.run_json(
         &["land", &task_id, "--sha", &feat_sha, "--no-push", "--json"],
         &[],

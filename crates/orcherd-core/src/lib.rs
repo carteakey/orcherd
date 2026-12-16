@@ -24,6 +24,8 @@ mod tests_review_spawn;
 #[cfg(test)]
 mod tests_review_enforcement;
 #[cfg(test)]
+mod tests_approval_binding;
+#[cfg(test)]
 mod tests_concurrency;
 
 pub use apply::{apply, apply_with_replay};

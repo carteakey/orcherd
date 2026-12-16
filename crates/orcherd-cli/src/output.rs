@@ -197,6 +197,12 @@ pub fn format_receipt_with_full(receipt: &Receipt, json: bool, full: bool) -> St
             if let Some(submitted_by) = t.submitted_by.as_deref() {
                 out.push_str(&format!("Submitted by: {submitted_by}\n"));
             }
+            if let Some(commit_sha) = t.commit_sha.as_deref() {
+                out.push_str(&format!("Commit: {commit_sha}\n"));
+            }
+            if let Some(approved) = t.approved_commit_sha.as_deref() {
+                out.push_str(&format!("Approved commit: {approved}\n"));
+            }
         }
         ReceiptData::Tasks(tasks) => {
             out.push_str(&format!("Tasks ({}):\n", tasks.len()));
@@ -335,6 +341,7 @@ pub fn format_receipt_with_full(receipt: &Receipt, json: bool, full: bool) -> St
         ReceiptData::LandResult {
             task,
             commit_sha,
+            reviewed_commit_sha,
             base_branch,
             pushed,
             gates,
@@ -344,8 +351,12 @@ pub fn format_receipt_with_full(receipt: &Receipt, json: bool, full: bool) -> St
             if commit_sha.is_empty() {
                 out.push_str(&format!("Land failed for {} ({})\n", task.task_id, task.title));
             } else {
+                let reviewed_tag = match reviewed_commit_sha.as_deref() {
+                    Some(rev) if rev != commit_sha => format!(" (reviewed `{rev}`)"),
+                    _ => String::new(),
+                };
                 out.push_str(&format!(
-                    "Landed {} -> {} `{}` (pushed={pushed}, bulletin={post_id}, unblocked={unblocked_task_ids:?})\n",
+                    "Landed {} -> {} `{}`{reviewed_tag} (pushed={pushed}, bulletin={post_id}, unblocked={unblocked_task_ids:?})\n",
                     task.task_id, base_branch, commit_sha
                 ));
             }
@@ -567,7 +578,7 @@ Usage: orcherd done [<task_id>] --result-file <path> [--branch <name>] [--commit
         "verdict" => "\
 orcherd verdict — Record a blind reviewer verdict (pass, fix, or escalate)
 
-Usage: orcherd verdict <task_id> --verdict <pass|fix|escalate> --body-file <path> [--json]
+Usage: orcherd verdict <task_id> --verdict <pass|fix|escalate> --body-file <path> [--commit <sha>] [--json]
 ",
         "bulletin" => "\
 orcherd bulletin — Shared threaded team board

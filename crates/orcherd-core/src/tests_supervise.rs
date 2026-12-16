@@ -93,7 +93,7 @@ fn verdict(store: &mut Store, task_id: &str, verdict: VerdictKind) -> Task {
     let r = store
         .apply(
             &seat("reviewer"),
-            RequestEnvelope::new(Op::Verdict { task_id: task_id.to_string(), verdict, body: "notes".to_string() }),
+            RequestEnvelope::new(Op::Verdict { task_id: task_id.to_string(), verdict, body: "notes".to_string(), commit_sha: None }),
         )
         .unwrap();
     let ReceiptData::VerdictResult { task, .. } = r.data else { panic!("expected a verdict result") };
@@ -408,6 +408,7 @@ fn done_verdict_and_ask_refuse_finished_tasks_without_mutating_state() {
                 task_id: task.task_id.clone(),
                 verdict: VerdictKind::Pass,
                 body: "looks good".to_string(),
+                commit_sha: None,
             }),
         )
         .unwrap();
@@ -452,6 +453,7 @@ fn done_verdict_and_ask_refuse_finished_tasks_without_mutating_state() {
                     task_id: task.task_id.clone(),
                     verdict,
                     body: "late verdict".to_string(),
+                    commit_sha: None,
                 }),
             )
             .unwrap_err();
@@ -591,6 +593,7 @@ fn replayed_done_and_verdict_with_same_request_id_return_original_receipt() {
         task_id: reviewed.task_id,
         verdict: VerdictKind::Pass,
         body: "approved".to_string(),
+        commit_sha: None,
     };
     let v_first = store
         .apply(
@@ -688,6 +691,7 @@ fn done_enforces_reviewer_blindness_and_records_assignee_on_unassigned_task() {
                 task_id: task.task_id.clone(),
                 verdict: VerdictKind::Pass,
                 body: "self approve".to_string(),
+                commit_sha: None,
             }),
         )
         .unwrap_err();
@@ -701,6 +705,7 @@ fn done_enforces_reviewer_blindness_and_records_assignee_on_unassigned_task() {
                 task_id: task.task_id,
                 verdict: VerdictKind::Pass,
                 body: "verified".to_string(),
+                commit_sha: None,
             }),
         )
         .unwrap();

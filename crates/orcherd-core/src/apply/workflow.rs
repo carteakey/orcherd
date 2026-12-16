@@ -13,8 +13,8 @@ use crate::store::{
     write_gate, write_inbox,
 };
 use crate::submissions::{
-    canonical_submitter, check_round_submitters_blindness, record_task_submission,
-    resolve_seat_exact, seats_match,
+    canonical_submitter, check_round_submitters_blindness, commit_sha_matches_approved,
+    normalize_commit_sha, record_task_submission, resolve_seat_exact, seats_match,
 };
 use crate::types::{
     Actor, DispatchState, DoneOutcome, Gate, GateKind, GateStatus, InboxItem, InboxKind, PostKind,
@@ -380,6 +380,12 @@ pub(super) fn exec_done(
         None
     };
 
+    let normalized_branch = branch.map(str::trim).filter(|s| !s.is_empty());
+    let normalized_sha = match commit_sha {
+        Some(raw) => Some(normalize_commit_sha(raw)?),
+        None => None,
+    };
+
     let supervisor = find_supervisor_seat_name(conn, team_id)?;
     let mut unblocked_task_ids = Vec::new();
     record_task_submission(
@@ -390,16 +396,16 @@ pub(super) fn exec_done(
         &submitter_seat,
         submitter_agent.as_deref(),
         outcome,
-        branch,
-        commit_sha,
+        normalized_branch,
+        normalized_sha.as_deref(),
         now,
     )?;
 
     match outcome {
         DoneOutcome::Partial => {
             conn.execute(
-                "UPDATE tasks SET status = 'blocked', assignee_seat = COALESCE(assignee_seat, ?1), submitted_by = ?1, result = ?2, branch = COALESCE(?3, branch), commit_sha = COALESCE(?4, commit_sha), updated_at = ?5 WHERE task_id = ?6",
-                params![submitter_seat, result, branch, commit_sha, now, task.task_id],
+                "UPDATE tasks SET status = 'blocked', assignee_seat = COALESCE(assignee_seat, ?1), submitted_by = ?1, result = ?2, branch = COALESCE(?3, branch), commit_sha = ?4, passed_verdict = 0, approved_commit_sha = NULL, updated_at = ?5 WHERE task_id = ?6",
+                params![submitter_seat, result, normalized_branch, normalized_sha, now, task.task_id],
             )?;
             write_inbox(
                 conn,
@@ -415,8 +421,8 @@ pub(super) fn exec_done(
         }
         DoneOutcome::Failed => {
             conn.execute(
-                "UPDATE tasks SET status = 'failed', assignee_seat = COALESCE(assignee_seat, ?1), submitted_by = ?1, result = ?2, branch = COALESCE(?3, branch), commit_sha = COALESCE(?4, commit_sha), updated_at = ?5 WHERE task_id = ?6",
-                params![submitter_seat, result, branch, commit_sha, now, task.task_id],
+                "UPDATE tasks SET status = 'failed', assignee_seat = COALESCE(assignee_seat, ?1), submitted_by = ?1, result = ?2, branch = COALESCE(?3, branch), commit_sha = ?4, passed_verdict = 0, approved_commit_sha = NULL, updated_at = ?5 WHERE task_id = ?6",
+                params![submitter_seat, result, normalized_branch, normalized_sha, now, task.task_id],
             )?;
             write_inbox(
                 conn,
@@ -433,8 +439,8 @@ pub(super) fn exec_done(
         DoneOutcome::Succeeded => {
             if let Some(reviewer) = task.reviewer_seat.as_deref() {
                 conn.execute(
-                    "UPDATE tasks SET status = 'review', assignee_seat = COALESCE(assignee_seat, ?1), submitted_by = ?1, result = ?2, branch = COALESCE(?3, branch), commit_sha = COALESCE(?4, commit_sha), updated_at = ?5 WHERE task_id = ?6",
-                    params![submitter_seat, result, branch, commit_sha, now, task.task_id],
+                    "UPDATE tasks SET status = 'review', assignee_seat = COALESCE(assignee_seat, ?1), submitted_by = ?1, result = ?2, branch = COALESCE(?3, branch), commit_sha = ?4, passed_verdict = 0, approved_commit_sha = NULL, updated_at = ?5 WHERE task_id = ?6",
+                    params![submitter_seat, result, normalized_branch, normalized_sha, now, task.task_id],
                 )?;
                 write_inbox(
                     conn,
@@ -462,8 +468,8 @@ pub(super) fn exec_done(
                 }
             } else {
                 conn.execute(
-                    "UPDATE tasks SET status = 'completed', assignee_seat = COALESCE(assignee_seat, ?1), submitted_by = ?1, result = ?2, branch = COALESCE(?3, branch), commit_sha = COALESCE(?4, commit_sha), completed_at = ?5, updated_at = ?5 WHERE task_id = ?6",
-                    params![submitter_seat, result, branch, commit_sha, now, task.task_id],
+                    "UPDATE tasks SET status = 'completed', assignee_seat = COALESCE(assignee_seat, ?1), submitted_by = ?1, result = ?2, branch = COALESCE(?3, branch), commit_sha = ?4, passed_verdict = 0, approved_commit_sha = NULL, completed_at = ?5, updated_at = ?5 WHERE task_id = ?6",
+                    params![submitter_seat, result, normalized_branch, normalized_sha, now, task.task_id],
                 )?;
                 write_inbox(
                     conn,
@@ -488,6 +494,7 @@ pub(super) fn exec_done(
             "submitter_agent": submitter_agent,
             "review_round": task.review_round,
             "outcome": outcome.as_str(),
+            "commit_sha": normalized_sha,
         })
         .to_string(),
     );
@@ -504,6 +511,7 @@ pub(super) fn exec_done(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn exec_verdict(
     conn: &Connection,
     team_id: &str,
@@ -512,9 +520,14 @@ pub(super) fn exec_verdict(
     task_ref: &str,
     verdict: VerdictKind,
     body: &str,
+    commit_sha: Option<&str>,
 ) -> Result<OpOutcome> {
     let task = resolve_task(conn, team_id, task_ref)?;
     refuse_if_finished(&task, "verdict")?;
+    let explicit_sha = match commit_sha {
+        Some(raw) => Some(normalize_commit_sha(raw)?),
+        None => None,
+    };
     if matches!(verdict, VerdictKind::Pass | VerdictKind::Fix) && task.status != TaskStatus::Review {
         return Err(Error::validation(format!(
             "cannot record `{verdict}` verdict on task '{}': status is {} (expected `review`); wait for the assignee to submit a fresh `orcherd done` first",
@@ -542,6 +555,34 @@ pub(super) fn exec_verdict(
         )));
     }
 
+    let approved_commit_sha = if verdict == VerdictKind::Pass {
+        let submitted_sha = task
+            .commit_sha
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_ascii_lowercase);
+        match (submitted_sha, explicit_sha.clone()) {
+            (Some(sub), Some(exp)) => {
+                if sub == exp || commit_sha_matches_approved(&exp, &sub) {
+                    Some(exp)
+                } else if commit_sha_matches_approved(&sub, &exp) {
+                    Some(sub)
+                } else {
+                    return Err(Error::validation(format!(
+                        "verdict commit `{exp}` does not match submitted commit `{sub}` for task '{}'; have the assignee submit a fresh `orcherd done --commit {exp}` before passing",
+                        task.task_id
+                    )));
+                }
+            }
+            (Some(sub), None) => Some(sub),
+            (None, Some(exp)) => Some(exp),
+            (None, None) => None,
+        }
+    } else {
+        None
+    };
+
     let supervisor = find_supervisor_seat_name(conn, team_id)?;
     let post_id = new_id("post");
     conn.execute(
@@ -556,8 +597,8 @@ pub(super) fn exec_verdict(
     match verdict {
         VerdictKind::Pass => {
             conn.execute(
-                "UPDATE tasks SET status = 'completed', passed_verdict = 1, completed_at = ?1, updated_at = ?1 WHERE task_id = ?2",
-                params![now, task.task_id],
+                "UPDATE tasks SET status = 'completed', passed_verdict = 1, approved_commit_sha = ?1, commit_sha = COALESCE(?1, commit_sha), completed_at = ?2, updated_at = ?2 WHERE task_id = ?3",
+                params![approved_commit_sha, now, task.task_id],
             )?;
             unblocked_task_ids = unblock_ready_dag_tasks(conn, team_id, actor, now)?;
             write_inbox(
@@ -577,7 +618,7 @@ pub(super) fn exec_verdict(
             if new_round >= 3 {
                 escalated = true;
                 conn.execute(
-                    "UPDATE tasks SET status = 'blocked', passed_verdict = 0, review_round = ?1, updated_at = ?2 WHERE task_id = ?3",
+                    "UPDATE tasks SET status = 'blocked', passed_verdict = 0, approved_commit_sha = NULL, commit_sha = NULL, review_round = ?1, updated_at = ?2 WHERE task_id = ?3",
                     params![new_round, now, task.task_id],
                 )?;
                 let question = format!(
@@ -611,7 +652,7 @@ pub(super) fn exec_verdict(
                 created_gate = Some(gate);
             } else {
                 conn.execute(
-                    "UPDATE tasks SET status = 'in_progress', passed_verdict = 0, review_round = ?1, submitted_by = NULL, updated_at = ?2 WHERE task_id = ?3",
+                    "UPDATE tasks SET status = 'in_progress', passed_verdict = 0, approved_commit_sha = NULL, commit_sha = NULL, review_round = ?1, submitted_by = NULL, updated_at = ?2 WHERE task_id = ?3",
                     params![new_round, now, task.task_id],
                 )?;
                 let recipient = task.assignee_seat.as_deref().unwrap_or(supervisor.as_str());
@@ -647,7 +688,7 @@ pub(super) fn exec_verdict(
         VerdictKind::Escalate => {
             escalated = true;
             conn.execute(
-                "UPDATE tasks SET status = 'blocked', updated_at = ?1 WHERE task_id = ?2",
+                "UPDATE tasks SET status = 'blocked', passed_verdict = 0, approved_commit_sha = NULL, updated_at = ?1 WHERE task_id = ?2",
                 params![now, task.task_id],
             )?;
             let question = format!("Reviewer escalated task '{}'", task.title);
@@ -680,7 +721,7 @@ pub(super) fn exec_verdict(
     }
 
     let updated_task = resolve_task(conn, team_id, &task.task_id)?;
-    Ok(OpOutcome::simple(
+    let mut outcome = OpOutcome::simple(
         team_id,
         Some(updated_task.task_id.clone()),
         ReceiptData::VerdictResult {
@@ -689,7 +730,16 @@ pub(super) fn exec_verdict(
             unblocked_task_ids,
             escalated,
         },
-    ))
+    );
+    outcome.audit_detail = Some(
+        json!({
+            "verdict": verdict.as_str(),
+            "approved_commit_sha": approved_commit_sha,
+            "commit_sha": explicit_sha,
+        })
+        .to_string(),
+    );
+    Ok(outcome)
 }
 
 #[allow(clippy::too_many_arguments)]

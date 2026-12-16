@@ -12,7 +12,9 @@ use crate::store::{
     check_reviewer_blindness, derive_title, list_active_tasks_for_seat, new_id, resolve_task,
     unblock_ready_dag_tasks, write_inbox,
 };
-use crate::submissions::check_round_submitters_blindness;
+use crate::submissions::{
+    check_round_submitters_blindness, commit_sha_matches_approved, normalize_commit_sha,
+};
 use crate::types::{
     Actor, DEFAULT_SEAT_WIP_LIMIT, GateRun, InboxKind, Op, ReceiptData, TaskPriority, TaskStatus,
 };
@@ -373,6 +375,7 @@ pub(super) fn exec_task_land(
     now: &str,
     task_ref: &str,
     commit_sha: &str,
+    source_commit_sha: Option<&str>,
     base_branch: &str,
     pushed: bool,
     gates: Vec<GateRun>,
@@ -385,13 +388,36 @@ pub(super) fn exec_task_land(
             task.task_id, task.status
         )));
     }
-    if let Some(reviewer) = task.reviewer_seat.as_deref()
-        && !task.passed_verdict
-    {
-        return Err(Error::validation(format!(
-            "task '{}' requires a passing verdict from reviewer '{}' before landing",
-            task.task_id, reviewer
-        )));
+    let landed_sha = normalize_commit_sha(commit_sha)?;
+    let source_sha = match source_commit_sha {
+        Some(raw) => normalize_commit_sha(raw)?,
+        None => landed_sha.clone(),
+    };
+    if let Some(reviewer) = task.reviewer_seat.as_deref() {
+        if !task.passed_verdict {
+            return Err(Error::validation(format!(
+                "task '{}' requires a passing verdict from reviewer '{}' before landing",
+                task.task_id, reviewer
+            )));
+        }
+        let Some(approved) = task
+            .approved_commit_sha
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_ascii_lowercase)
+        else {
+            return Err(Error::validation(format!(
+                "task '{}' has a passing verdict from reviewer '{}' without a recorded approved commit SHA; reopen and record the reviewed commit SHA before landing",
+                task.task_id, reviewer
+            )));
+        };
+        if !commit_sha_matches_approved(&source_sha, &approved) {
+            return Err(Error::validation(format!(
+                "cannot land task '{}': source commit `{source_sha}` does not match approved commit `{approved}` from reviewer '{reviewer}'",
+                task.task_id
+            )));
+        }
     }
     if let Some(failed_gate) = gates.iter().find(|g| !g.passed) {
         return Err(Error::validation(format!(
@@ -400,7 +426,21 @@ pub(super) fn exec_task_land(
         )));
     }
 
-    let short_sha: String = commit_sha.chars().take(12).collect();
+    let reviewed_commit_sha = task
+        .approved_commit_sha
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|approved| {
+            if commit_sha_matches_approved(&source_sha, approved) && source_sha.len() > approved.len() {
+                source_sha.clone()
+            } else {
+                approved.to_ascii_lowercase()
+            }
+        })
+        .or_else(|| (source_sha != landed_sha).then(|| source_sha.clone()));
+
+    let short_sha: String = landed_sha.chars().take(12).collect();
     let gate_summary = if gates.is_empty() {
         "gates: none configured".to_string()
     } else {
@@ -410,9 +450,15 @@ pub(super) fn exec_task_land(
             .collect::<Vec<_>>()
             .join("\n")
     };
-    let land_note = format!(
-        "Landed `{short_sha}` onto `{base_branch}` (pushed={pushed}).\n{gate_summary}"
-    );
+    let land_note = match reviewed_commit_sha.as_deref() {
+        Some(rev) if rev != landed_sha => {
+            let short_rev: String = rev.chars().take(12).collect();
+            format!(
+                "Landed `{short_sha}` (rebased from reviewed `{short_rev}`) onto `{base_branch}` (pushed={pushed}).\n{gate_summary}"
+            )
+        }
+        _ => format!("Landed `{short_sha}` onto `{base_branch}` (pushed={pushed}).\n{gate_summary}"),
+    };
     let merged_result = match task.result.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(prev) => format!("{prev}\n\n{land_note}"),
         None => land_note.clone(),
@@ -420,7 +466,7 @@ pub(super) fn exec_task_land(
 
     conn.execute(
         "UPDATE tasks SET status = 'completed', commit_sha = ?1, branch = ?2, result = ?3, completed_at = COALESCE(completed_at, ?4), updated_at = ?4 WHERE task_id = ?5",
-        params![commit_sha, base_branch, merged_result, now, task.task_id],
+        params![landed_sha, base_branch, merged_result, now, task.task_id],
     )?;
     conn.execute(
         "UPDATE dispatches SET state = 'settled_succeeded', stage = 'landed', settled_at = COALESCE(settled_at, ?1), updated_at = ?1 WHERE team_id = ?2 AND task_id = ?3 AND state IN ('starting', 'ready', 'working')",
@@ -431,8 +477,12 @@ pub(super) fn exec_task_land(
 
     let post_id = new_id("post");
     let subject = format!("Landed {}: {} ({short_sha})", task.task_id, task.title);
+    let reviewed_line = match reviewed_commit_sha.as_deref() {
+        Some(rev) => format!("\nReviewed Commit: `{rev}`"),
+        None => String::new(),
+    };
     let body = format!(
-        "Task: {} ({})\nCommit: `{commit_sha}`\nBranch: `{base_branch}` (pushed={pushed})\n\nGates:\n{gate_summary}",
+        "Task: {} ({})\nCommit: `{landed_sha}`{reviewed_line}\nBranch: `{base_branch}` (pushed={pushed})\n\nGates:\n{gate_summary}",
         task.task_id, task.title
     );
     conn.execute(
@@ -446,7 +496,8 @@ pub(super) fn exec_task_land(
         Some(updated.task_id.clone()),
         ReceiptData::LandResult {
             task: Box::new(updated),
-            commit_sha: commit_sha.to_string(),
+            commit_sha: landed_sha.clone(),
+            reviewed_commit_sha: reviewed_commit_sha.clone(),
             base_branch: base_branch.to_string(),
             pushed,
             gates,
@@ -456,7 +507,8 @@ pub(super) fn exec_task_land(
     );
     outcome.audit_detail = Some(
         json!({
-            "commit_sha": commit_sha,
+            "commit_sha": landed_sha,
+            "reviewed_commit_sha": reviewed_commit_sha,
             "base_branch": base_branch,
             "pushed": pushed,
         })
