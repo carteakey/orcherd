@@ -159,10 +159,7 @@ pub(crate) fn list_round_submitters(
 /// so symbolic refs like `HEAD` or branch names can never be stored as an approved commit.
 pub(crate) fn normalize_commit_sha(raw: &str) -> Result<String> {
     let trimmed = raw.trim();
-    if trimmed.len() < 7
-        || trimmed.len() > 64
-        || !trimmed.bytes().all(|b| b.is_ascii_hexdigit())
-    {
+    if trimmed.len() < 7 || trimmed.len() > 64 || !trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(Error::validation(format!(
             "invalid commit SHA `{trimmed}`: expected 7..=64 hexadecimal characters"
         )));

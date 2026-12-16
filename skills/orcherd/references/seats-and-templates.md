@@ -42,6 +42,16 @@ max_warm_turns = 12
 [agents.antigravity]
 argv = ["agy", "--dangerously-skip-permissions"]
 
+# Any other CLI can be configured declaratively without hardcoded harness support.
+# Orcherd prefers `herdr-core`'s OSC 7501 `status.app`; add optional `process_globs`
+# (ASCII case-insensitive `*`/`?` globs) when a CLI execs a differently named binary:
+# [agents.vibe]
+# argv = ["vibe", "--auto-approve"]
+# process_globs = ["vibe", "vibe-*"]
+
+# Note: `.orcherd.toml` fails closed on read, TOML parse, or validation errors (empty `argv`
+# or empty `process_globs` entries). Defaults apply only when `.orcherd.toml` is absent.
+
 # Optional: render a safe command allowlist into each local seat's worktree on spawn
 # (allows `orcherd` + repo-local read/build/test + task `--gate` commands; keeps
 # network writes, installs, and destructive git blocked/prompting).

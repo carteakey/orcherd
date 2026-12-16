@@ -42,7 +42,7 @@ After **3 consecutive dispatch failures** in one `--retry-of` chain (excluding a
 - Never route around a tripped circuit breaker by creating a duplicate Task ID.
 - Only when the user explicitly asks to reopen the task, run:
   ```text
-  ORCHERD task update <task_id> --status ready
+  ORCHERD task reopen <task_id> --spec-file <followup.md>
   ORCHERD spawn --seat <seat> --task <task_id> --resume --json
   ```
 

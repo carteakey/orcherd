@@ -18,6 +18,12 @@ Do **not** read large source trees, multi-hundred-line build logs, or long termi
 - Only inspect a pane yourself with `ORCHERD seat read <seat> --lines 40` when a `blocked` or `stalled` escalation arrives and you need to identify the dialog or error line.
 - Never write worker code or switch branches in a shared checkout while other seats are active; delegate fixes back to a worker in its own child worktree.
 
+## Separate builders from writers (worker notes & docs)
+
+- Keep builder `--result-file` completion reports terse and strictly factual (optionally linted with `ste-writing`).
+- Never recycle a builder seat at the end of a long debugging session to author user-facing PR descriptions, changelogs, release notes, or human docs: style rules drift deep in context and builders repeat scratchpad jargon.
+- Instead, dispatch a fresh lightweight seat (or a downstream DAG task `--deps <build_task>`) given only `spec + git diff <base>..<sha> + test receipt`.
+
 ## Task DAGs
 
 Break multi-step work into a DAG in the task board so dependent steps unblock automatically as upstream tasks complete:
@@ -30,7 +36,7 @@ ORCHERD task update <task_id> --priority P0 --json
 ORCHERD task list --ready --json
 ```
 
-Tasks carry priorities `P0`–`P3` (default `P2`). `task list` and `status` sort by priority then age, and `status` names `next_ready_task`. Each seat has a default WIP limit of 1 active task (`assigned`/`in_progress`/`blocked`): `task claim` and `task assign` refuse a second active task unless the supervisor passes `--override` (which is recorded in the audit log).
+Tasks carry priorities `P0`–`P3` (default `P2`). `task list` and `status` sort by priority then age, and `status` names `next_ready_task`. Each seat has a default WIP limit of 1 active task (`assigned`/`in_progress`/`blocked`): `task claim` and `task assign` refuse a second active task unless the supervisor passes `--override` (which is recorded in the audit log). `spawn --task`, `retry` (`--retry-of`), `task claim`, and `task update --status ready|assigned|in_progress` all enforce the same prerequisite check and fail atomically while any dependency is not `completed`. Finished tasks (`completed`/`failed`/`cancelled`) cannot change status via `task update --status` (priority-only updates still work); use `ORCHERD task reopen`.
 
 All task-bearing `--json` receipts (`task create|assign|list|claim|update|reopen`, `spawn` including preflight errors, `done`, `verdict`, `land`, `status`, `freeze`, `unfreeze`) omit `spec`/`result` bodies by default (emitting `spec_bytes`/`result_bytes` when present) so supervisor context stays thin. Use `ORCHERD task show <task_id> --json` (or `--full`) when you need the full bodies.
 
@@ -49,15 +55,15 @@ Match review depth to risk so supervisor and reviewer tokens go where bugs hide:
 | **Low-risk**: isolated unit tests, docs, CLI help text, copy edits, pure refactors with unchanged contracts | **Gate + report review** (omit `--reviewer`) | Supervisor verifies green test/lint gates and the structured `--result-file` report (branch, SHA, diffstat, exact commands & pass counts, what was not run, risks). |
 
 Rules for blind review:
-1. **Enforced blindness**: Orcherd rejects any assignment or verdict where `reviewer_seat == assignee_seat`.
-2. **Automatic routing**: When the worker runs `ORCHERD done --result-file ...`, the task moves to `review` and Orcherd wakes `reviewer_seat` automatically.
+1. **Enforced identity & blindness**: Only the assigned seat can submit `done` on an assigned task; Orcherd records `submitted_by` and per-round `task_submissions` and rejects any review assignment or verdict from the assignee or any current-round submitter (even after ownership reassignment). When `reviewer_seat` is set, only that designated reviewer can record a verdict (reassign with `ORCHERD task assign --reviewer <seat>` to change reviewers).
+2. **Automatic routing**: When the worker runs `ORCHERD done --result-file ...`, Orcherd records the submitted `commit_sha` (from `--commit`, `--branch`, or worktree `HEAD`), moves the task to `review`, and wakes `reviewer_seat` automatically.
 3. **Gate the exact commit SHA, not a dirty tree**: Inspect `git show <sha>` or check out `<sha>` in a clean worktree—never trust report prose alone on high-risk surfaces.
 4. **Verdict outcomes**:
    ```text
-   ORCHERD verdict <task_id> --verdict pass|fix|escalate --body-file review.md
+   ORCHERD verdict <task_id> --verdict pass|fix|escalate --body-file review.md [--commit <sha>]
    ```
-   - `fix` sends numbered fix notes directly back to the worker seat, copies the supervisor, and increments `review_round` (auto-escalating on round 3). Owner-directed follow-ups after a `pass` go through `ORCHERD task reopen <task_id> --spec-file <path>`, which preserves `review_round`.
-   - `pass` unblocks dependent DAG tasks and wakes the supervisor to land or ship.
+   - `fix` clears any prior approval, sends numbered fix notes directly back to the worker seat, copies the supervisor, and increments `review_round` (auto-escalating on round 3). Owner-directed follow-ups after a `pass` go through `ORCHERD task reopen <task_id> --spec-file <path>`, which preserves `review_round`.
+   - `pass` binds `approved_commit_sha` to the submitted/verified commit SHA, unblocks dependent DAG tasks, and wakes the supervisor to land or ship.
    - **Negative results count**: When an experiment proves an approach is slower or worse, record the measured numbers in a finding and close the task cleanly instead of spinning extra rounds.
 
 ## Commit, push, and landing authority
@@ -65,8 +71,8 @@ Rules for blind review:
 | Role | Authority |
 | --- | --- |
 | **Worker** | Works on a task branch or child worktree. Never commits to `main`, pushes to remotes, or opens PRs unless the supervisor posts `--kind authorized` (`AUTHORIZED: push <branch>`). |
-| **Reviewer** | Read-only verification in the worker's worktree (`--worktree path:<dir>`) or git ref. Posts `verdict --verdict pass\|fix\|escalate`; never merges. |
-| **Supervisor** | Authors briefs, resolves `ask` gates, verifies git ancestry and CI, and lands reviewed commits in one step via `ORCHERD land <task_id> --sha <commit> [--rebase] [--request-id <id>]` (runs gates in a throwaway worktree, fast-forwards `main` & pushes without touching the shared checkout, marks the task completed, and posts one bulletin entry). |
+| **Reviewer** | Read-only verification in the worker's worktree (`--worktree path:<dir>`) or git ref. Posts `verdict --verdict pass\|fix\|escalate [--commit <sha>]`; never merges. |
+| **Supervisor** | Authors briefs, resolves `ask` gates, verifies git ancestry and CI, and lands reviewed commits in one step via `ORCHERD land <task_id> --sha <commit> [--rebase] [--request-id <id>]` (fails closed if `.orcherd.toml` is unreadable/invalid or `--sha` does not match `approved_commit_sha`, runs gates in a throwaway worktree, fast-forwards `main` & pushes without touching the shared checkout, records both reviewed and landed SHAs on rebase, marks the task completed, and posts one bulletin entry). |
 | **Human Owner** | Owns release tags, production deploys, external publishing, and `ORCHERD approve` for roster removals or role handoffs. |
 
 ## Durable findings
