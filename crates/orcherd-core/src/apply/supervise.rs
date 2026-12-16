@@ -4,6 +4,7 @@
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::OpOutcome;
+use super::tasks::unsatisfied_dependencies;
 use crate::budget::render_task_brief;
 use crate::error::{Error, Result};
 use crate::store::{build_team_projection, list_seats, resolve_seat, resolve_task, write_inbox};
@@ -19,13 +20,19 @@ pub(super) fn require_supervisor(conn: &Connection, team_id: &str, actor: &Actor
     Ok(())
 }
 
-/// Refuses mutations (`done`, `verdict`, `ask`, `task assign`, `spawn`) on a finished
-/// task so it cannot be silently reopened; only a supervisor can with `task reopen`.
-pub(super) fn refuse_if_finished(task: &Task, action: &str) -> Result<()> {
-    if !matches!(
-        task.status,
+/// Returns `true` when `status` is a terminal task state (`completed`, `failed`, or `cancelled`).
+pub(super) fn is_finished_status(status: TaskStatus) -> bool {
+    matches!(
+        status,
         TaskStatus::Completed | TaskStatus::Failed | TaskStatus::Cancelled
-    ) {
+    )
+}
+
+/// Refuses mutations (`done`, `verdict`, `ask`, `task assign`, `task update`, `spawn`, `retry`,
+/// `claim`) on a finished task so it cannot be silently reopened; only a supervisor can with
+/// `task reopen`.
+pub(super) fn refuse_if_finished(task: &Task, action: &str) -> Result<()> {
+    if !is_finished_status(task.status) {
         return Ok(());
     }
     let hint = match action {
@@ -33,7 +40,7 @@ pub(super) fn refuse_if_finished(task: &Task, action: &str) -> Result<()> {
             "omit the task id to `orcherd ask` the supervisor without modifying it, or have the supervisor run `orcherd task reopen {}`",
             task.task_id
         ),
-        "spawn" | "task assign" => format!(
+        "spawn" | "retry" | "task assign" | "task update" => format!(
             "run `orcherd task reopen {}` first if another round is needed",
             task.task_id
         ),
@@ -281,22 +288,35 @@ pub(super) fn exec_task_reopen(conn: &Connection, team_id: &str, actor: &Actor, 
         return Err(Error::validation("`task reopen` needs a follow-up brief"));
     }
     let task = resolve_task(conn, team_id, task_ref)?;
-    if !matches!(task.status, TaskStatus::Completed | TaskStatus::Failed | TaskStatus::Cancelled) {
+    if !is_finished_status(task.status) {
         return Err(Error::validation(format!(
             "task '{}' is {}; only a completed, failed or cancelled task can be reopened (use `task assign` to redirect live work)",
             task.task_id, task.status
         )));
     }
-    let Some(assignee) = task.assignee_seat.as_deref() else {
-        return Err(Error::validation(format!("task '{}' has no assignee to reopen it for; use `task assign`", task.task_id)));
+    let deps_ready = unsatisfied_dependencies(conn, team_id, &task.deps)?.is_empty();
+    let next_status = if !deps_ready {
+        TaskStatus::Pending
+    } else if task.assignee_seat.is_some() {
+        TaskStatus::Assigned
+    } else {
+        TaskStatus::Ready
     };
     conn.execute(
-        "UPDATE tasks SET status = 'assigned', spec = ?1, started_at = NULL, passed_verdict = 0, approved_commit_sha = NULL, commit_sha = NULL, submitted_by = NULL, completed_at = NULL, updated_at = ?2 WHERE task_id = ?3",
-        params![spec, now, task.task_id],
+        "UPDATE tasks \
+         SET status = ?1, spec = ?2, result = NULL, started_at = NULL, completed_at = NULL, \
+             archived_at = NULL, passed_verdict = 0, approved_commit_sha = NULL, \
+             commit_sha = NULL, submitted_by = NULL, updated_at = ?3 \
+         WHERE task_id = ?4",
+        params![next_status.as_str(), spec, now, task.task_id],
     )?;
-    let subject = format!("Reopened (review round {}): {}", task.review_round, task.title);
-    let brief = render_task_brief(spec, task.budget_minutes, task.budget_tokens);
-    write_inbox(conn, team_id, assignee, actor.actor_name(), InboxKind::Assigned, &task.task_id, &subject, &brief, now)?;
+    if let Some(assignee) = task.assignee_seat.as_deref()
+        && next_status != TaskStatus::Pending
+    {
+        let subject = format!("Reopened (review round {}): {}", task.review_round, task.title);
+        let brief = render_task_brief(spec, task.budget_minutes, task.budget_tokens);
+        write_inbox(conn, team_id, assignee, actor.actor_name(), InboxKind::Assigned, &task.task_id, &subject, &brief, now)?;
+    }
     let updated = resolve_task(conn, team_id, &task.task_id)?;
     Ok(OpOutcome::simple(team_id, Some(updated.task_id.clone()), ReceiptData::Task(Box::new(updated))))
 }
