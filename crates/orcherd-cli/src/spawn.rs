@@ -17,7 +17,7 @@ use orcherd_core::{Address, Op, ReceiptData, RequestEnvelope, SeatRole, Store};
 use orcherd_hc::{
     Core, Endpoint, PROGRAM as HC_PROGRAM,
     agent::{self, Until},
-    reply::agent_in_front,
+    reply::agent_in_front_with,
     start as start_hc,
     wire::Run,
 };
@@ -269,8 +269,10 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
                 .iter()
                 .find(|r| r.address == target_addr || r.address == *t)
         });
-        let still_alive =
-            rec.is_some_and(|r| r.foreground.is_none() || agent_in_front(r, expected_agent));
+        let expected_match = project_cfg.agent_match(expected_agent);
+        let still_alive = rec.is_some_and(|r| {
+            r.foreground.is_none() || agent_in_front_with(r, &expected_match)
+        });
         let has_active_dispatch = proj
             .active_dispatches
             .iter()
@@ -470,13 +472,18 @@ pub(crate) fn handle_spawn(args: &[String], global: &GlobalFlags) -> Result<i32,
                         &live,
                         !no_parent,
                     );
+                    let hc_terminal_name = herdr_space::seat_terminal_name(
+                        &team.team_id,
+                        &team.name,
+                        &seat_name_cloned,
+                    );
                     let run_req = Run {
                         argv: &argv,
                         cwd: Some(&launch_cwd),
                         env: env_map,
                         keep: seat_keep_open,
                         labels,
-                        name: Some(&seat_name_cloned),
+                        name: Some(&hc_terminal_name),
                         no_notify: true,
                         no_parent: parent.is_none(),
                         on: machine.as_deref(),

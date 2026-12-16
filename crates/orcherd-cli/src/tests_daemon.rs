@@ -878,10 +878,14 @@ fn a_seat_rebound_to_another_agents_terminal_is_rung_after_rebind_records_that_a
         panic!("expected Seat");
     };
     assert_eq!(seat.agent, "claude");
-    let detected = crate::daemon_events::rebind_agent_for(&super_term, &seat);
+    let detected = crate::daemon_events::rebind_agent_for(&super_term, &seat, None);
     assert_eq!(detected.as_deref(), Some("antigravity"));
     let claude_term = make_terminal("t29", Some("claude"), StatusState::Idle);
-    assert_eq!(crate::daemon_events::rebind_agent_for(&claude_term, &seat), None, "matching agent keeps the seat's");
+    assert_eq!(
+        crate::daemon_events::rebind_agent_for(&claude_term, &seat, None),
+        None,
+        "matching agent keeps the seat's"
+    );
 
     let ReceiptData::Seat(rebound) = rebind(&mut store, detected).data else {
         panic!("expected Seat");

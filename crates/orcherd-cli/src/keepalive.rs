@@ -6,7 +6,11 @@
 //! nudge after `N` minutes of silence — strictly while the team has active
 //! dispatches, in-progress/review tasks, or pending gates.
 
-use crate::daemon::{Ring, ring_condition};
+use crate::{
+    daemon::{Ring, ring_condition},
+    daemon_events::seat_agent_in_front,
+    worktree::ProjectConfigFile,
+};
 use chrono::{DateTime, Utc};
 use orcherd_core::{Address, Seat, SeatRole, TaskStatus, TeamProjection};
 use orcherd_hc::{
@@ -49,6 +53,7 @@ impl KeepaliveWatch {
         interval: Option<Duration>,
         has_undelivered_inbox: bool,
         listed_terminals: Option<&[Terminal]>,
+        project_cfg: Option<&ProjectConfigFile>,
         core: &Core,
         now: Instant,
     ) -> bool {
@@ -58,6 +63,7 @@ impl KeepaliveWatch {
             interval,
             has_undelivered_inbox,
             listed_terminals,
+            project_cfg,
             now,
             Utc::now(),
             |send| core.send(send),
@@ -73,6 +79,7 @@ impl KeepaliveWatch {
         interval: Option<Duration>,
         has_undelivered_inbox: bool,
         listed_terminals: Option<&[Terminal]>,
+        project_cfg: Option<&ProjectConfigFile>,
         now: Instant,
         now_utc: DateTime<Utc>,
         send_text: S,
@@ -130,7 +137,7 @@ impl KeepaliveWatch {
         }
         if let Some(rec) = record
             && rec.foreground.is_some()
-            && !orcherd_hc::reply::agent_in_front(rec, &supervisor.agent)
+            && !seat_agent_in_front(rec, supervisor, project_cfg)
         {
             return false;
         }
@@ -386,6 +393,7 @@ mod tests {
             interval,
             false,
             Some(&terms),
+            None,
             t0,
             now_utc,
             |s| {
@@ -399,6 +407,7 @@ mod tests {
             interval,
             false,
             Some(&terms),
+            None,
             t0 + Duration::from_secs(30 * 60),
             now_utc,
             |s| {
@@ -418,6 +427,7 @@ mod tests {
             interval,
             false,
             Some(&terms),
+            None,
             t1,
             now_utc,
             |_| panic!("should not ping on initial active tick"),
@@ -428,6 +438,7 @@ mod tests {
             interval,
             false,
             Some(&terms),
+            None,
             t1 + Duration::from_secs(11 * 60),
             now_utc,
             |_| panic!("should not ping before threshold"),
@@ -442,6 +453,7 @@ mod tests {
             interval,
             false,
             Some(&terms),
+            None,
             t2,
             now_utc,
             |s| {
@@ -462,6 +474,7 @@ mod tests {
             interval,
             false,
             Some(&terms),
+            None,
             t2 + Duration::from_secs(60),
             now_utc,
             |_| panic!("should not ping again before next interval"),
@@ -491,6 +504,7 @@ mod tests {
             interval,
             true,
             Some(&idle_terms),
+            None,
             t_late,
             now_utc,
             |_| panic!("must not ping when unread inbox exists"),
@@ -504,6 +518,7 @@ mod tests {
             interval,
             false,
             Some(&blocked_terms),
+            None,
             t_late,
             now_utc,
             |_| panic!("must not ping blocked supervisor"),
@@ -517,6 +532,7 @@ mod tests {
             interval,
             false,
             Some(&working_terms),
+            None,
             t_late,
             now_utc,
             |_| panic!("must not ping working supervisor"),
@@ -527,6 +543,7 @@ mod tests {
             interval,
             false,
             Some(&idle_terms),
+            None,
             t_late + Duration::from_secs(60),
             now_utc,
             |_| panic!("working state should have reset the silence clock"),
@@ -550,6 +567,7 @@ mod tests {
             interval,
             false,
             Some(&idle_terms),
+            None,
             t_late,
             now_utc,
             |_| panic!("must not ping frozen team"),
@@ -577,6 +595,7 @@ mod tests {
             interval,
             false,
             Some(&idle_terms),
+            None,
             t_late,
             now_utc,
             |_| panic!("must not ping stopped supervisor"),

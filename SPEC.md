@@ -117,10 +117,16 @@ max_warm_turns = 12
 [seats.director]
 keepalive_minutes = 4
 
-# Optional per-agent base launch argv. Replaces the built-in binary and base flags;
-# --model and resume flags are still appended by `orcherd spawn`.
+# Optional per-agent declarative profile:
+# - `argv` replaces the built-in binary and base flags (`--model` and resume flags are still appended).
+# - `process_globs` matches foreground process names, argv[0], runtime scripts, or `status.app` aliases
+#   (ASCII case-insensitive `*`/`?` globs) alongside `herdr-core`'s structured OSC 7501 `status.app`.
 [agents.antigravity]
 argv = ["agy", "--dangerously-skip-permissions"]
+
+[agents.vibe]
+argv = ["vibe", "--trust", "--auto-approve"]
+process_globs = ["vibe", "vibe-*"]
 
 # Optional safe command profile rendered into each local harness's worktree allowlist on spawn:
 [permissions]

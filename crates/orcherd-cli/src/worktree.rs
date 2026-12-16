@@ -74,10 +74,19 @@ pub struct PermissionsConfigSection {
     pub deny: Vec<String>,
 }
 
+/// Declarative `[agents.<id>]` profile in `.orcherd.toml`.
+///
+/// - `argv`: replaces the built-in base binary and flags (`--model` and resume
+///   flags are still appended on spawn).
+/// - `process_globs`: optional ASCII case-insensitive glob patterns (`*`, `?`)
+///   matching foreground process names, `argv[0]`, runtime scripts, or OSC 7501
+///   `status.app` aliases (for example `process_globs = ["vibe", "vibe-*"]`).
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct AgentConfigSection {
     #[serde(default)]
     pub argv: Option<Vec<String>>,
+    #[serde(default)]
+    pub process_globs: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -135,6 +144,27 @@ impl ProjectConfigFile {
     pub fn max_warm_turns(&self) -> Option<u64> {
         self.team.max_warm_turns.filter(|&n| n > 0)
     }
+
+    /// Resolves `[agents.<id>]` by exact key first, then canonical `AgentKind` name.
+    pub fn agent_section(&self, agent: &str) -> Option<&AgentConfigSection> {
+        self.agents.get(agent).or_else(|| {
+            orcherd_hc::AgentKind::lookup(agent).and_then(|kind| self.agents.get(kind.name()))
+        })
+    }
+
+    /// Builds declarative process-matching criteria for `expected` from `.orcherd.toml`.
+    pub fn agent_match<'a>(&'a self, expected: &'a str) -> orcherd_hc::AgentMatch<'a> {
+        let section = self.agent_section(expected);
+        orcherd_hc::AgentMatch {
+            expected,
+            process_globs: section.map_or(&[], |s| s.process_globs.as_slice()),
+            configured_bin: section
+                .and_then(|s| s.argv.as_deref())
+                .and_then(|argv| argv.first())
+                .map(String::as_str)
+                .filter(|bin| !bin.trim().is_empty()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -183,6 +213,14 @@ pub fn load_project_config_if_present(workspace_root: &Path) -> CliResult<Option
             return Err(Error::ConfigInvalid {
                 path,
                 detail: format!("`[agents.{agent}].argv` must start with a non-empty executable"),
+            });
+        }
+        if section.process_globs.iter().any(|g| g.trim().is_empty()) {
+            return Err(Error::ConfigInvalid {
+                path,
+                detail: format!(
+                    "`[agents.{agent}].process_globs` entries must be non-empty strings"
+                ),
             });
         }
     }
@@ -594,6 +632,31 @@ mod tests {
             load_project_config(tmp.path()),
             Err(Error::ConfigInvalid { .. })
         ));
+
+        // 4b. Empty process_globs entry fails closed with `Error::ConfigInvalid`.
+        fs::write(
+            tmp.path().join(".orcherd.toml"),
+            "[agents.vibe]\nprocess_globs = [\"vibe\", \"  \"]\n",
+        )
+        .unwrap();
+        assert!(matches!(
+            load_project_config(tmp.path()),
+            Err(Error::ConfigInvalid { .. })
+        ));
+
+        // 4c. Valid process_globs (with or without argv) loads cleanly and populates agent_match.
+        fs::write(
+            tmp.path().join(".orcherd.toml"),
+            "[agents.vibe]\nargv = [\"vibe\", \"--trust\"]\nprocess_globs = [\"vibe\", \"vibe-*\"]\n\n[agents.antigravity]\nprocess_globs = [\"agy*\"]\n",
+        )
+        .unwrap();
+        let loaded = load_project_config(tmp.path()).unwrap();
+        let vibe_match = loaded.agent_match("vibe");
+        assert_eq!(vibe_match.expected, "vibe");
+        assert_eq!(vibe_match.configured_bin, Some("vibe"));
+        assert_eq!(vibe_match.process_globs, &["vibe", "vibe-*"]);
+        let agy_match = loaded.agent_match("agy");
+        assert_eq!(agy_match.process_globs, &["agy*"]);
 
         // 5. Directory named `.orcherd.toml` fails closed with `Error::ConfigRead`.
         let dir_case = TempDir::new().unwrap();
