@@ -405,6 +405,24 @@ fn model_matches_inner(requested: &str, observed: &str) -> bool {
         return true;
     }
 
+    // `agy` 1.6.1+ omits the generation digit on display names (e.g. `Gemini 4 Hydrogen`
+    // -> `Gemini Hydrogen`). Accept that omission only when the observed name has no
+    // competing generation digit directly after the family token.
+    if req.len() >= 3
+        && req[0] == "gemini"
+        && obs.len() >= 2
+        && obs[0] == "gemini"
+        && is_generation_number(&req[1])
+        && !is_generation_number(&obs[1])
+    {
+        let mut without_gen = Vec::with_capacity(req.len() - 1);
+        without_gen.push(req[0].clone());
+        without_gen.extend_from_slice(&req[2..]);
+        if is_ordered_subsequence(&without_gen, &obs) {
+            return true;
+        }
+    }
+
     // Allow a leading vendor prefix (`claude-opus-4-6` -> `Opus 4.6`, `google-gemini-...`)
     // when the observed display name omits the vendor word.
     if req.len() > 1
@@ -431,6 +449,10 @@ fn is_date_stamp(token: &str) -> bool {
     token.len() == 8
         && token.starts_with("20")
         && token.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn is_generation_number(token: &str) -> bool {
+    !token.is_empty() && token.len() <= 2 && token.bytes().all(|b| b.is_ascii_digit())
 }
 
 fn family_token(tok: Option<&String>) -> Option<&'static str> {
@@ -530,6 +552,9 @@ mod tests {
         assert!(model_matches("gemini-4-neon-high", "Gemini 4 Neon (High)"));
         assert!(model_matches("gemini-4-neon-high", "Gemini 4 Neon · high"));
         assert!(model_matches("gemini-4-neon", "Gemini 4 Neon (High)"));
+        assert!(model_matches("gemini-4-hydrogen-high", "Gemini Hydrogen (High)"));
+        assert!(model_matches("gemini-4-hydrogen-high", "Gemini Hydrogen · high"));
+        assert!(model_matches("gemini-4-hydrogen", "Gemini Hydrogen (High)"));
         assert!(model_matches("gemini-2.5-pro", "Gemini 2.5 Pro"));
         assert!(model_matches("claude-opus-4-6", "Claude Opus 4.6"));
         assert!(model_matches("claude-opus-4-6", "Opus 4.6"));
@@ -542,6 +567,8 @@ mod tests {
         assert!(!model_matches("gemini-4-neon-high", "Claude Opus 5.5"));
         assert!(!model_matches("gemini-4-neon-high", "Gemini 4 Neon (Low)"));
         assert!(!model_matches("gemini-4-neon-high", "Gemini 4 Flash (High)"));
+        assert!(!model_matches("gemini-4-hydrogen-high", "Gemini 3 Hydrogen (High)"));
+        assert!(!model_matches("gemini-4-hydrogen-high", "Gemini Hydrogen (Low)"));
         assert!(!model_matches("claude-opus-4-6", "Claude Sonnet 4.6"));
         assert!(!model_matches("claude-opus-4-6", "Claude Opus 4.5"));
         assert!(!model_matches("gpt-5.4", "GPT-5.3"));

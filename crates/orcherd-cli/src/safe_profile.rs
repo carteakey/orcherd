@@ -132,26 +132,70 @@ pub fn detect_startup_block(
     None
 }
 
+/// Cold-start debounce before treating an OSC 7501 `blocked` signal during
+/// `agent::ready` as a real startup block (e.g. `agy` momentarily emits
+/// `blocked -> idle` while initializing its token source, `orcherd#86`).
+pub const COLD_START_BLOCK_DEBOUNCE: Duration = Duration::from_millis(500);
+
+/// Testable core of [`check_spawn_preflight`]: when `agent::ready` reported a
+/// cold-start `blocked`, waits `debounce` and re-queries status before failing
+/// so transient `blocked -> idle` flickers don't abort a healthy spawn.
+pub fn check_spawn_preflight_with<FS, FP, FW>(
+    mut read_status: FS,
+    read_preview: FP,
+    wait_fn: FW,
+    debounce: Duration,
+    ready_blocked: Option<&str>,
+) -> Option<String>
+where
+    FS: FnMut() -> Option<StatusState>,
+    FP: FnOnce() -> Option<String>,
+    FW: FnOnce(Duration),
+{
+    let mut status = read_status();
+    let mut effective_blocked = ready_blocked;
+    if ready_blocked.is_some() && !debounce.is_zero() {
+        wait_fn(debounce);
+        status = read_status();
+        if matches!(
+            status,
+            Some(StatusState::Idle | StatusState::Working | StatusState::Done)
+        ) {
+            effective_blocked = None;
+        }
+    }
+    let preview = read_preview();
+    detect_startup_block(status, effective_blocked, preview.as_deref())
+}
+
 /// Live preflight check run right after `agent::ready` on cold spawn.
 pub fn check_spawn_preflight(
     core: &Core,
     terminal_addr: &str,
     ready_blocked: Option<&str>,
 ) -> Option<String> {
-    let status = core
-        .list(false)
-        .ok()
-        .and_then(|l| {
-            l.terminals
-                .into_iter()
-                .find(|t: &Terminal| t.address == terminal_addr)
-        })
-        .and_then(|t| t.status)
-        .map(|s| s.state);
-    let preview = core
-        .read_preview(terminal_addr, PREVIEW_LINES, PREVIEW_TIMEOUT)
-        .ok();
-    detect_startup_block(status, ready_blocked, preview.as_deref())
+    let read_status = || {
+        core.list(false)
+            .ok()
+            .and_then(|l| {
+                l.terminals
+                    .into_iter()
+                    .find(|t: &Terminal| t.address == terminal_addr)
+            })
+            .and_then(|t| t.status)
+            .map(|s| s.state)
+    };
+    let read_preview = || {
+        core.read_preview(terminal_addr, PREVIEW_LINES, PREVIEW_TIMEOUT)
+            .ok()
+    };
+    check_spawn_preflight_with(
+        read_status,
+        read_preview,
+        std::thread::sleep,
+        COLD_START_BLOCK_DEBOUNCE,
+        ready_blocked,
+    )
 }
 
 /// Resolved command allow/deny lists for a team's permission profile.
@@ -322,7 +366,8 @@ fn push_unique(list: &mut Vec<String>, raw: &str) {
 #[cfg(test)]
 mod tests {
     use super::{
-        ResolvedProfile, apply_safe_profile, detect_startup_block, extract_screen_excerpt,
+        ResolvedProfile, apply_safe_profile, check_spawn_preflight_with, detect_startup_block,
+        extract_screen_excerpt,
         format_blocked_detail,
     };
     use crate::worktree::PermissionsConfigSection;
@@ -358,6 +403,63 @@ mod tests {
             )
             .contains("line2")
         );
+    }
+
+    #[test]
+    fn debounces_transient_cold_start_blocked_flicker() {
+        use std::cell::Cell;
+        use std::time::Duration;
+
+        // 1. Transient `blocked -> idle` with clean screen clears preflight (`orcherd#86`).
+        let calls = Cell::new(0);
+        let slept = Cell::new(Duration::ZERO);
+        let res = check_spawn_preflight_with(
+            || {
+                let n = calls.get();
+                calls.set(n + 1);
+                if n == 0 {
+                    Some(StatusState::Blocked)
+                } else {
+                    Some(StatusState::Idle)
+                }
+            },
+            || Some("Antigravity CLI 1.6.1 · Gemini Hydrogen (High)\n> ".to_owned()),
+            |d| slept.set(d),
+            Duration::from_millis(500),
+            Some("agent reported `blocked` before becoming ready"),
+        );
+        assert!(res.is_none(), "expected transient flicker to pass, got {res:?}");
+        assert_eq!(slept.get(), Duration::from_millis(500));
+
+        // 2. Transient `blocked -> idle` still fails if a folder-trust prompt is on screen.
+        let res = check_spawn_preflight_with(
+            || Some(StatusState::Idle),
+            || Some("Do you trust the contents of this project?\n".to_owned()),
+            |_| {},
+            Duration::from_millis(500),
+            Some("agent reported `blocked` before becoming ready"),
+        );
+        assert!(res.unwrap().contains("trust"), "must still reject prompt markers");
+
+        // 3. Persistent `blocked -> blocked` fails preflight.
+        let res = check_spawn_preflight_with(
+            || Some(StatusState::Blocked),
+            || Some("Permission required\n".to_owned()),
+            |_| {},
+            Duration::from_millis(500),
+            Some("agent reported `blocked` before becoming ready"),
+        );
+        assert!(res.is_some(), "persistent blocked must still fail preflight");
+
+        // 4. `blocked -> None` (no status reported) stays failed.
+        let res = check_spawn_preflight_with(
+            || None,
+            || Some("Starting...\n".to_owned()),
+            |_| {},
+            Duration::from_millis(500),
+            Some("agent reported `blocked` before becoming ready"),
+        );
+        assert!(res.is_some(), "missing status after blocked must stay failed");
     }
 
     #[test]
