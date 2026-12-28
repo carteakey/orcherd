@@ -443,8 +443,18 @@ pub fn handle_land(args: &[String], global: &GlobalFlags) -> Result<i32, String>
         false
     };
 
-    let local_sync_note = match fast_forward_local_ref(&repo_root, &base_branch, &land_sha, pushed) {
-        Ok(note) => note,
+    // With --no-push the local ref is the landing. Once a push succeeds, a
+    // local checkout problem must not turn that published commit into a failed task.
+    let mode = if pushed {
+        LocalSync::AfterPush
+    } else {
+        LocalSync::Required
+    };
+    let local_sync_note = match fast_forward_local_ref(&repo_root, &base_branch, &land_sha, mode) {
+        Ok(()) => None,
+        Err(err) if pushed => Some(format!(
+            "Remote `{remote}/{base_branch}` updated to `{land_sha}`. Could not sync the local branch. {err}"
+        )),
         Err(err) => {
             return emit_failed_land(
                 global,
@@ -452,7 +462,7 @@ pub fn handle_land(args: &[String], global: &GlobalFlags) -> Result<i32, String>
                 &actor,
                 *task,
                 "fast_forward",
-                format!("Could not fast-forward local `{base_branch}` ({err}). Re-run with `--rebase`."),
+                format!("Could not fast-forward local `{base_branch}`. {err}"),
                 gate_runs,
             );
         }
@@ -526,55 +536,73 @@ fn emit_failed_land(
     Ok(1)
 }
 
-/// Fast-forwards `refs/heads/<base_branch>` to `land_sha` without ever switching branches or
-/// touching uncommitted files in the shared checkout.
+#[derive(Clone, Copy)]
+enum LocalSync {
+    Required,
+    AfterPush,
+}
+
+/// Advance only the verified commit. A checked-out branch must go through
+/// Git's worktree and index checks, never a bare ref update.
 fn fast_forward_local_ref(
     repo_root: &Path,
     base_branch: &str,
     land_sha: &str,
-    pushed: bool,
-) -> Result<Option<String>, String> {
+    mode: LocalSync,
+) -> crate::error::Result<()> {
+    use crate::error::Error;
+
     let local_ref = format!("refs/heads/{base_branch}");
-    let Ok(old_local) = run_git(repo_root, &["rev-parse", "--verify", &format!("{local_ref}^{{commit}}")]) else {
-        // Local branch doesn't exist yet; create it safely.
-        run_git(repo_root, &["update-ref", &local_ref, land_sha])?;
-        return Ok(None);
-    };
+    let branch = run_git(
+        repo_root,
+        &["branch", "--list", "--format=%(objectname) %(worktreepath)", "--", base_branch],
+    )?;
+    if branch.is_empty() {
+        if matches!(mode, LocalSync::Required) {
+            return Err(Error::message(format!("Local `{base_branch}` disappeared during verification.")));
+        }
+        // Empty expected old value means create only if still absent.
+        run_git(repo_root, &["update-ref", &local_ref, land_sha, ""])?;
+        return Ok(());
+    }
+    let (old_local, checkout) = branch.split_once(' ').unwrap_or((&branch, ""));
     if old_local == land_sha {
-        return Ok(None);
+        return Ok(());
     }
-    if !git_is_ancestor(repo_root, &old_local, land_sha) {
-        if pushed {
-            return Ok(Some(format!(
-                "Remote `{base_branch}` is updated at `{land_sha}`, but local `{base_branch}` diverged; run `git pull --ff-only` when ready."
-            )));
-        }
-        return Err(format!("`{local_ref}` (`{old_local}`) is not an ancestor of `{land_sha}`"));
+    if !git_is_ancestor(repo_root, old_local, land_sha) {
+        return Err(Error::message(format!(
+            "Local `{base_branch}` at `{old_local}` is not an ancestor of `{land_sha}`. Inspect the branch history before retrying."
+        )));
     }
 
-    let head_sym = run_git(repo_root, &["symbolic-ref", "-q", "HEAD"]).ok();
-    let on_base_branch = head_sym.as_deref() == Some(local_ref.as_str());
-    if !on_base_branch {
-        run_git(repo_root, &["update-ref", &local_ref, land_sha, &old_local])?;
-        return Ok(None);
+    if checkout.is_empty() {
+        run_git(repo_root, &["update-ref", &local_ref, land_sha, old_local])?;
+        return Ok(());
+    }
+    if run_git(repo_root, &["rev-parse", "--symbolic-full-name", "HEAD"])? != local_ref {
+        return Err(Error::message(format!(
+            "Branch `{base_branch}` is checked out in `{checkout}`. Free it there before retrying."
+        )));
     }
 
-    let dirty = !run_git(repo_root, &["status", "--porcelain"])
-        .unwrap_or_default()
-        .is_empty();
-    if dirty {
-        if pushed {
-            return Ok(Some(format!(
-                "Remote `{base_branch}` is updated at `{land_sha}`; shared checkout is dirty so working tree was left untouched."
-            )));
-        }
-        return Err(format!(
-            "shared checkout on `{base_branch}` has uncommitted changes; commit/stash them or push to a remote"
-        ));
+    // After a push leave any dirty shared checkout alone. For local-only
+    // landing Git itself checks untracked collisions during the fast-forward.
+    let untracked = match mode {
+        LocalSync::Required => "--untracked-files=no",
+        LocalSync::AfterPush => "--untracked-files=normal",
+    };
+    let changes = run_git(repo_root, &["status", "--porcelain", untracked])?;
+    if let Some(first) = changes.lines().next() {
+        return Err(Error::message(format!(
+            "Shared checkout has pending changes (`{first}`). Inspect `git status` and save your changes before updating `{base_branch}`."
+        )));
     }
 
-    run_git(repo_root, &["merge", "--ff-only", land_sha])?;
-    Ok(None)
+    run_git(
+        repo_root,
+        &["merge", "--ff-only", "--no-squash", "--no-autostash", "--no-overwrite-ignore", land_sha],
+    )?;
+    Ok(())
 }
 
 fn run_gate_command(cwd: &Path, cmd: &str) -> GateRun {

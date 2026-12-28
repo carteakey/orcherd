@@ -757,6 +757,11 @@ fn done_rejects_ambiguous_worktree_head_and_rebase_gates_check_resulting_commit(
     assert_eq!(red["failed_stage"].as_str(), Some("gates"));
     assert_eq!(git(&h.repo, &["rev-parse", "refs/heads/main"]), main_before);
 
+    // Unrelated scratch files and directories must survive a local landing (#77).
+    fs::create_dir(h.repo.join("scratch dir")).unwrap();
+    fs::write(h.repo.join("scratch dir/output"), "keep me").unwrap();
+    fs::write(h.repo.join("notes.tmp"), "notes").unwrap();
+
     // Passing gate on rebased commit A' lands cleanly and records both reviewed SHA (A) and resulting SHA (A').
     let (code, landed) = h.run_json(&[
         "land",
@@ -770,6 +775,8 @@ fn done_rejects_ambiguous_worktree_head_and_rebase_gates_check_resulting_commit(
         "--json",
     ]);
     assert_eq!(code, 0, "{landed}");
+    assert_eq!(fs::read_to_string(h.repo.join("scratch dir/output")).unwrap(), "keep me");
+    assert_eq!(fs::read_to_string(h.repo.join("notes.tmp")).unwrap(), "notes");
     let rebased_sha = landed["data"]["value"]["commit_sha"]
         .as_str()
         .unwrap()
@@ -783,4 +790,112 @@ fn done_rejects_ambiguous_worktree_head_and_rebase_gates_check_resulting_commit(
         git(&h.repo, &["rev-parse", "refs/heads/main"]),
         rebased_sha
     );
+}
+
+impl LandHarness {
+    fn prepare_local_land(&self) -> (String, String) {
+        let wt = self._tmp.path().join("candidate");
+        git(&self.repo, &["worktree", "add", "--detach", wt.to_str().unwrap()]);
+        fs::write(wt.join("incoming.txt"), "verified\n").unwrap();
+        git(&wt, &["add", "incoming.txt"]);
+        git(&wt, &["commit", "-m", "add incoming file"]);
+        let sha = git(&wt, &["rev-parse", "HEAD"]);
+        let (code, task) = self.run_json(&[
+            "task", "create", "--title", "Local land", "--spec", "Add incoming.txt", "--json",
+        ]);
+        assert_eq!(code, 0, "{task}");
+        (task["data"]["value"]["task_id"].as_str().unwrap().to_owned(), sha)
+    }
+
+    fn local_land(&self, task: &str, sha: &str) -> (i32, Value) {
+        self.run_json(&[
+            "land", task, "--sha", sha, "--rebase", "--no-push",
+            "--gate", "test -f incoming.txt", "--json",
+        ])
+    }
+}
+
+#[test]
+fn local_land_protects_untracked_and_ignored_collisions_after_gates() {
+    for ignored in [false, true] {
+        let h = LandHarness::new();
+        let (task, sha) = h.prepare_local_land();
+        let before = git(&h.repo, &["rev-parse", "HEAD"]);
+        if ignored {
+            fs::write(h.repo.join(".git/info/exclude"), "incoming.txt\n").unwrap();
+        }
+        let path = h.repo.join("incoming.txt");
+        fs::write(&path, "private\n").unwrap();
+        let (code, failed) = h.local_land(&task, &sha);
+        assert_eq!(code, 1, "{failed}");
+        assert_eq!(failed["failed_stage"], "fast_forward", "{failed}");
+        assert_eq!(failed["data"]["value"]["gates"][0]["passed"], true);
+        let next = failed["next"].as_str().unwrap();
+        assert!(next.contains("incoming.txt") && !next.contains("--rebase"), "{next}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "private\n");
+        assert_eq!(git(&h.repo, &["rev-parse", "HEAD"]), before);
+        assert_eq!(git(&h.repo, &["diff", "--cached", "--name-only"]), "");
+    }
+}
+
+#[test]
+fn local_land_refuses_tracked_edits_and_preserves_the_index() {
+    let h = LandHarness::new();
+    let (task, sha) = h.prepare_local_land();
+    let before = git(&h.repo, &["rev-parse", "HEAD"]);
+    fs::write(h.repo.join("README.md"), "in progress\n").unwrap();
+    for staged in [false, true] {
+        if staged {
+            git(&h.repo, &["add", "README.md"]);
+        }
+        let index = git(&h.repo, &["write-tree"]);
+        let (code, failed) = h.local_land(&task, &sha);
+        assert_eq!(code, 1, "{failed}");
+        assert_eq!(failed["failed_stage"], "fast_forward");
+        let next = failed["next"].as_str().unwrap();
+        assert!(next.contains("README.md") && !next.contains("--rebase"), "{next}");
+        assert_eq!(git(&h.repo, &["rev-parse", "HEAD"]), before);
+        assert_eq!(git(&h.repo, &["write-tree"]), index);
+        assert_eq!(fs::read_to_string(h.repo.join("README.md")).unwrap(), "in progress\n");
+    }
+}
+
+#[test]
+fn local_land_never_moves_the_ref_under_another_worktree() {
+    let h = LandHarness::new();
+    let (task, sha) = h.prepare_local_land();
+    git(&h.repo, &["switch", "-c", "other"]);
+    let linked = h._tmp.path().join("linked checkout");
+    git(&h.repo, &["worktree", "add", linked.to_str().unwrap(), "main"]);
+    let before = git(&linked, &["rev-parse", "HEAD"]);
+    let (code, failed) = h.local_land(&task, &sha);
+    assert_eq!(code, 1, "{failed}");
+    assert_eq!(failed["failed_stage"], "fast_forward");
+    assert!(failed["next"].as_str().unwrap().contains("linked checkout"));
+    assert_eq!(git(&linked, &["rev-parse", "HEAD"]), before);
+    assert_eq!(git(&linked, &["status", "--porcelain"]), "");
+
+    git(&h.repo, &["worktree", "remove", linked.to_str().unwrap()]);
+    let (code, landed) = h.local_land(&task, &sha);
+    assert_eq!(code, 0, "{landed}");
+    assert_eq!(git(&h.repo, &["rev-parse", "main"]), sha);
+    assert_eq!(git(&h.repo, &["rev-parse", "HEAD"]), before);
+}
+
+#[test]
+fn successful_push_survives_a_local_ignored_file_collision() {
+    let h = LandHarness::new();
+    let (task, sha) = h.prepare_local_land();
+    let before = git(&h.repo, &["rev-parse", "HEAD"]);
+    fs::write(h.repo.join(".git/info/exclude"), "incoming.txt\n").unwrap();
+    fs::write(h.repo.join("incoming.txt"), "private\n").unwrap();
+
+    let (code, landed) = h.run_json(&["land", &task, "--sha", &sha, "--json"]);
+    assert_eq!(code, 0, "{landed}");
+    assert_eq!(landed["data"]["value"]["pushed"], true);
+    assert_eq!(landed["data"]["value"]["task"]["status"], "completed");
+    assert!(landed["next"].as_str().unwrap().contains("incoming.txt"));
+    assert_eq!(git(&h.bare, &["rev-parse", "main"]), sha);
+    assert_eq!(git(&h.repo, &["rev-parse", "HEAD"]), before);
+    assert_eq!(fs::read_to_string(h.repo.join("incoming.txt")).unwrap(), "private\n");
 }

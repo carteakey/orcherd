@@ -113,7 +113,8 @@ flowchart LR
   everything else from their inbox.
 - **Review you can trust.** A task's reviewer can never be the agent that built it.
 - **Landing is one step.** `orcherd land` runs your checks in a throwaway worktree, then
-  fast-forwards `main` and pushes without touching anyone's checkout.
+  pushes the verified commit and syncs the local branch when safe. With `--no-push`, the local
+  fast-forward is required. Unrelated untracked files can stay in place.
 - **Problems come to you.** A stuck, silent or crashed agent is reported to the supervisor.
 
 How it compares with Claude Code's agent teams, Antigravity's Agent Manager and session managers

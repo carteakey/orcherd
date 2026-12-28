@@ -72,8 +72,14 @@ Rules for blind review:
 | --- | --- |
 | **Worker** | Works on a task branch or child worktree. Never commits to `main`, pushes to remotes, or opens PRs unless the supervisor posts `--kind authorized` (`AUTHORIZED: push <branch>`). |
 | **Reviewer** | Read-only verification in the worker's worktree (`--worktree path:<dir>`) or git ref. Posts `verdict --verdict pass\|fix\|escalate [--commit <sha>]`; never merges. |
-| **Supervisor** | Authors briefs, resolves `ask` gates, verifies git ancestry and CI, and lands reviewed commits in one step via `ORCHERD land <task_id> --sha <commit> [--rebase] [--request-id <id>]` (fails closed if `.orcherd.toml` is unreadable/invalid or `--sha` does not match `approved_commit_sha`, runs gates in a throwaway worktree, fast-forwards `main` & pushes without touching the shared checkout, records both reviewed and landed SHAs on rebase, marks the task completed, and posts one bulletin entry). |
+| **Supervisor** | Authors briefs, resolves `ask` gates, verifies git ancestry and CI, and lands reviewed commits in one step via `ORCHERD land <task_id> --sha <commit> [--rebase] [--request-id <id>]` (fails closed if `.orcherd.toml` is unreadable/invalid or `--sha` does not match `approved_commit_sha`, runs gates in a throwaway worktree, pushes the verified commit and syncs the local branch when safe, records both reviewed and landed SHAs on rebase, marks the task completed, and posts one bulletin entry). |
 | **Human Owner** | Owns release tags, production deploys, external publishing, and `ORCHERD approve` for roster removals or role handoffs. |
+
+### Local landing and checkout conflicts
+
+Use `ORCHERD land <task_id> --sha <commit> --no-push` for a local fast-forward. Unrelated untracked files can stay. Tracked edits, staged changes, or an incoming path that would overwrite an untracked or ignored file block the update. If the base is checked out in another worktree, coordinate with its owner before retrying.
+
+For `failed_stage: fast_forward`, inspect the path in `next` and preserve local work. Rebase only for an ancestry problem. After a successful push, a local sync warning means the remote already has the commit. Resolve the checkout problem locally without repeating the push.
 
 ## Durable findings
 

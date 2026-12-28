@@ -549,6 +549,8 @@ Usage:
 Runs verification gates in a detached throwaway worktree at the exact SHA without
 touching the shared checkout, refuses without a passing verdict when a reviewer is set,
 never force-pushes, and is idempotent via --request-id.
+With --no-push, local landing permits unrelated untracked files. Tracked edits
+and file collisions block the fast-forward. After a push, local sync is optional.
 ",
         "inbox" | "check" => "\
 orcherd inbox — Read and mark-read unread assignments, mentions, gate answers, and review requests
