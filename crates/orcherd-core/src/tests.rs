@@ -735,6 +735,7 @@ fn warm_seat_reuse_ask_reply_bulletin_findings_and_doorbell() {
         .apply(
             &human(),
             RequestEnvelope::new(Op::DaemonRecordDoorbell {
+                expected_binding: None,
                 seat: "worker2".to_string(),
                 rung_through_seq: undelivered[0].seq,
                 outcome: DoorbellOutcome::Confirmed,
@@ -951,6 +952,7 @@ fn a_stuck_doorbell_escalates_to_the_supervisor_once_and_stays_undelivered() {
             .apply(
                 &human(),
                 RequestEnvelope::new(Op::DaemonRecordDoorbell {
+                    expected_binding: None,
                     seat: "worker1".to_string(),
                     rung_through_seq: seq,
                     outcome: DoorbellOutcome::StatusMismatch,

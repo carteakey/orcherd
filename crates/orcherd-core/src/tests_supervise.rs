@@ -208,6 +208,7 @@ fn blocked_supervisor_never_self_escalates() {
         .apply(
             &human(),
             RequestEnvelope::new(Op::DaemonRecordDoorbell {
+                expected_binding: None,
                 seat: "super".to_string(),
                 rung_through_seq: 1,
                 outcome: DoorbellOutcome::Blocked,
@@ -258,6 +259,7 @@ fn blocked_seat_produces_one_escalation_and_preserves_strike_counting() {
         .apply(
             &human(),
             RequestEnvelope::new(Op::DaemonRecordDoorbell {
+                expected_binding: None,
                 seat: "worker1".to_string(),
                 rung_through_seq: 1,
                 outcome: DoorbellOutcome::Blocked,
