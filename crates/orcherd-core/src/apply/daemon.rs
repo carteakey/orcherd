@@ -14,15 +14,26 @@ use crate::types::{
     Address, DispatchState, Doorbell, DoorbellOutcome, GateKind, InboxKind, ReceiptData, SeatRole,
 };
 
+pub(super) fn supervisor_warning(proj: &crate::TeamProjection) -> Option<String> {
+    let seat = proj.seats.iter().find(|s| s.role == SeatRole::Supervisor)?;
+    if !seat.address.is_bound() || proj.unread_counts.get(&seat.name).copied().unwrap_or(0) == 0 {
+        return None;
+    }
+    let bell = proj.doorbells.iter().find(|d| d.seat_id == seat.seat_id)?;
+    (bell.outcome == Some(DoorbellOutcome::StaleTarget)).then(|| format!(
+        "WARNING: supervisor {} could not be reached at {} (missing terminal or wrong agent). Verify the replacement with hc ls, then run orcherd seat rebind {} --terminal <id> --agent <agent> and orcherd inbox as that supervisor.",
+        seat.name, seat.address, seat.name
+    ))
+}
+
 pub(super) fn exec_daemon_record_doorbell(
     conn: &Connection,
     team_id: &str,
     now: &str,
-    seat_ref: &str,
+    seat: &crate::Seat,
     rung_through_seq: i64,
     outcome: DoorbellOutcome,
 ) -> Result<OpOutcome> {
-    let seat = resolve_seat(conn, team_id, seat_ref)?;
     let existing = get_doorbell(conn, team_id, &seat.seat_id)?;
     let new_attempts = match outcome {
         DoorbellOutcome::Confirmed | DoorbellOutcome::Unconfirmed => 0,
@@ -32,7 +43,7 @@ pub(super) fn exec_daemon_record_doorbell(
         DoorbellOutcome::Confirmed | DoorbellOutcome::Unconfirmed => rung_through_seq,
         _ => existing
             .as_ref()
-            .map_or(rung_through_seq, |d| d.rung_through_seq),
+            .map_or(0, |d| d.rung_through_seq),
     };
 
     conn.execute(
@@ -79,7 +90,7 @@ pub(super) fn exec_daemon_record_doorbell(
 
     let doorbell = get_doorbell(conn, team_id, &seat.seat_id)?.unwrap_or(Doorbell {
         team_id: team_id.to_string(),
-        seat_id: seat.seat_id,
+        seat_id: seat.seat_id.clone(),
         rung_through_seq: new_seq,
         rung_at: Some(now.to_string()),
         attempts: new_attempts,

@@ -2,6 +2,12 @@
 
 Act only on observed proof from `herdr-core` and the Orcherd store. Silence or a slow turn never proves a worker exited.
 
+## Missing supervisor terminal
+
+If `orcherd status` warns about a supervisor doorbell (`stale_target` in JSON), check `hc ls` for the intended supervisor session and its agent. Confirm the team and workspace before running `orcherd seat rebind <seat> --terminal <id> --agent <agent>`. Include `--on <machine>` for a remote terminal. Never pick a shell or another team's agent just because it is idle.
+
+Rebinding preserves unread items. Run `orcherd inbox` from the replacement supervisor to read them, then check `orcherd status` again. If the original session is still correct, restoring it lets the daemon retry automatically.
+
 ## Three worker endings: settled, ended, and destroyed
 
 Keep **Task outcome**, **Dispatch state**, and **terminal process liveness** separate:

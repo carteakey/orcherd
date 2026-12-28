@@ -16,7 +16,7 @@ pub use crate::{
 use crate::daemon_proc::{bind_remote_listeners, poll_remote_listeners};
 pub(crate) use crate::daemon_proc::{process_is_alive, terminate_process};
 use orcherd_core::{
-    Actor, Address, DoorbellOutcome, Op, RequestEnvelope, SeatRole, Store, format_doorbell,
+    Actor, Address, DoorbellOutcome, Op, RequestEnvelope, Seat, SeatRole, Store, TeamProjection, format_doorbell,
 };
 use orcherd_hc::{
     Core, Error as HcError,
@@ -176,16 +176,73 @@ impl RingBackoff {
     }
 }
 
-fn record_doorbell(store: &mut Store, actor: &Actor, team_id: &str, seat: &str, seq: i64, outcome: DoorbellOutcome) {
-    let _ = store.apply(
+/// A list RPC failure gives no evidence about the binding. Workers retain
+/// their existing send fallback, but a supervisor must be positively identified.
+pub(crate) enum RingTarget<'a> {
+    Ready(Option<&'a Terminal>),
+    Retry,
+    StaleSupervisor,
+    WorkerExited,
+}
+
+pub(crate) fn ring_target<'a>(
+    seat: &Seat,
+    target: &str,
+    listed: Option<&'a [Terminal]>,
+    cfg: Option<&crate::worktree::ProjectConfigFile>,
+) -> RingTarget<'a> {
+    if seat.role == SeatRole::Supervisor {
+        let Some(terms) = listed else { return RingTarget::Retry };
+        // A local terminal can have the same short id as a remote supervisor.
+        return match terms.iter().find(|r| r.address == target) {
+            Some(r) if seat_agent_in_front(r, seat, cfg) => RingTarget::Ready(Some(r)),
+            _ => RingTarget::StaleSupervisor,
+        };
+    }
+    let record = listed.and_then(|terms| {
+        terms.iter().find(|r| seat_matches_terminal(seat, &r.address))
+    });
+    match record {
+        Some(r) if r.foreground.is_some() && !seat_agent_in_front(r, seat, cfg) => {
+            RingTarget::WorkerExited
+        }
+        _ => RingTarget::Ready(record),
+    }
+}
+
+fn record_doorbell(
+    store: &mut Store, actor: &Actor, seat: &Seat, seq: i64, outcome: DoorbellOutcome,
+) -> bool {
+    let result = store.apply(
         actor,
         RequestEnvelope::new(Op::DaemonRecordDoorbell {
-            seat: seat.to_owned(),
+            seat: seat.seat_id.clone(),
+            expected_binding: Some((seat.address.clone(), seat.agent.clone())),
             rung_through_seq: seq,
             outcome,
         })
-        .with_team(team_id),
+        .with_team(&seat.team_id),
     );
+    if let Err(err) = result {
+        eprintln!("orcherd daemon: could not record doorbell for {}: {err}", seat.name);
+        return false;
+    }
+    true
+}
+
+fn report_stale_target(store: &mut Store, actor: &Actor, proj: &TeamProjection, seat: &Seat, seq: i64) {
+    // Persist the transition once, even across restarts. Keep checking on every tick.
+    if proj.doorbells.iter().any(|d| {
+        d.seat_id == seat.seat_id && d.outcome == Some(DoorbellOutcome::StaleTarget)
+    }) {
+        return;
+    }
+    if record_doorbell(store, actor, seat, seq, DoorbellOutcome::StaleTarget) {
+        eprintln!(
+            "WARNING: team {} supervisor {} has a stale doorbell target ({}). Run orcherd status.",
+            proj.team.name, seat.name, seat.address
+        );
+    }
 }
 
 /// Delivers a single doorbell to `(team_id, seat_name)` when no daemon is
@@ -256,17 +313,17 @@ where
     let listed = list_terminals();
     let project_cfg =
         crate::worktree::load_project_config(Path::new(&proj.team.workspace_root)).ok();
-    let record = listed.as_ref().and_then(|terms| {
-        terms
-            .iter()
-            .find(|r| r.address == target_address || r.address == *terminal)
-    });
-    if let Some(record) = record
-        && record.foreground.is_some()
-        && !seat_agent_in_front(record, seat, project_cfg.as_ref())
-    {
-        return Ok(false);
-    }
+    let actor = Actor::Human {
+        terminal: Some("orcherd-daemon".to_owned()),
+    };
+    let record = match ring_target(seat, &target_address, listed.as_deref(), project_cfg.as_ref()) {
+        RingTarget::Ready(record) => record,
+        RingTarget::StaleSupervisor => {
+            report_stale_target(store, &actor, &proj, seat, latest.seq);
+            return Ok(false);
+        }
+        RingTarget::Retry | RingTarget::WorkerExited => return Ok(false),
+    };
     let state = record.and_then(|r| r.status.as_ref()).map(|st| st.state);
     let only_if = match ring_condition(state) {
         Ring::Wait => return Ok(false),
@@ -274,13 +331,20 @@ where
         Ring::Now => None,
     };
     let doorbell_line = format_doorbell(undelivered.len(), latest.kind, &latest.ref_id);
-    let Ok(sent) = send_text(&SendText {
+    let sent = match send_text(&SendText {
         force: false,
         only_if,
         terminal: &target_address,
         text: &doorbell_line,
-    }) else {
-        return Ok(false);
+    }) {
+        Ok(sent) => sent,
+        Err(HcError::Refused { kind: Some(kind), .. })
+            if seat.role == SeatRole::Supervisor && kind == "not_found" =>
+        {
+            report_stale_target(store, &actor, &proj, seat, latest.seq);
+            return Ok(false);
+        }
+        Err(_) => return Ok(false),
     };
     if sent.started == Some(false) {
         return Ok(false);
@@ -290,11 +354,7 @@ where
     } else {
         DoorbellOutcome::Unconfirmed
     };
-    let actor = Actor::Human {
-        terminal: Some("orcherd-daemon".to_owned()),
-    };
-    record_doorbell(store, &actor, team_id, &seat.name, latest.seq, outcome);
-    Ok(true)
+    Ok(record_doorbell(store, &actor, seat, latest.seq, outcome))
 }
 
 /// Runs one delivery and escalation pass across all teams in `store`, using `core` when available.
@@ -449,47 +509,43 @@ pub fn tick_once(
                 continue;
             };
 
-            let record = listed_terminals.as_ref().and_then(|terms| {
-                terms
-                    .iter()
-                    .find(|r| r.address == target_address || r.address == *terminal)
-            });
-
-            // A seat with no live terminal and no active dispatch is stopped/closed (#14):
-            // leave unread notices waiting for the next `spawn` instead of escalating.
-            if listed_terminals.is_some()
-                && record.is_none()
-                && active_dispatch_for_seat(&proj, &seat.seat_id).is_none()
-            {
-                backoff.clear(&key);
-                continue;
-            }
-
-            // Verify via herdr-core that the agent is still in front (SPEC.md §5.1).
-            // Escalate once per stall: each escalation settles the dispatch as failed.
-            if let Some(record) = record
-                && record.foreground.is_some()
-                && !seat_agent_in_front(record, seat, project_cfg.as_ref())
-            {
-                if backoff.escalate_once(&key)
-                    && let Some(dispatch_id) = active_dispatch_for_seat(&proj, &seat.seat_id)
-                {
-                    let _ = store.apply(
-                        &actor,
-                        RequestEnvelope::new(Op::DaemonEscalate {
-                            seat: seat.name.clone(),
-                            dispatch_id: Some(dispatch_id),
-                            stop_reason: "exited".to_owned(),
-                            detail: format!(
-                                "agent `{}` exited back to shell in terminal `{target_address}`",
-                                seat.agent
-                            ),
-                        })
-                        .with_team(&team_id),
-                    );
+            let record = match ring_target(
+                seat, &target_address, listed_terminals.as_deref(), project_cfg.as_ref(),
+            ) {
+                RingTarget::Retry => continue,
+                RingTarget::StaleSupervisor => {
+                    report_stale_target(store, &actor, &proj, seat, max_seq);
+                    continue;
                 }
-                continue;
-            }
+                // Closed workers without a dispatch wait quietly for the next spawn (#14).
+                RingTarget::Ready(None) if listed_terminals.is_some()
+                    && active_dispatch_for_seat(&proj, &seat.seat_id).is_none() =>
+                {
+                    backoff.clear(&key);
+                    continue;
+                }
+                RingTarget::Ready(record) => record,
+                RingTarget::WorkerExited => {
+                    if backoff.escalate_once(&key)
+                        && let Some(dispatch_id) = active_dispatch_for_seat(&proj, &seat.seat_id)
+                    {
+                        let _ = store.apply(
+                            &actor,
+                            RequestEnvelope::new(Op::DaemonEscalate {
+                                seat: seat.name.clone(),
+                                dispatch_id: Some(dispatch_id),
+                                stop_reason: "exited".to_owned(),
+                                detail: format!(
+                                    "agent `{}` exited back to shell in terminal `{target_address}`",
+                                    seat.agent
+                                ),
+                            })
+                            .with_team(&team_id),
+                        );
+                    }
+                    continue;
+                }
+            };
 
             let state = record.and_then(|r| r.status.as_ref()).map(|st| st.state);
             if matches!(state, Some(StatusState::Working | StatusState::Idle | StatusState::Done)) {
@@ -535,7 +591,9 @@ pub fn tick_once(
                     } else {
                         DoorbellOutcome::Unconfirmed
                     };
-                    record_doorbell(store, &actor, &team_id, &seat.name, max_seq, outcome);
+                    if !record_doorbell(store, &actor, seat, max_seq, outcome) {
+                        continue;
+                    }
                     backoff.clear(&key);
                     backoff.mark_ready(&target_address);
                     if seat.role == SeatRole::Supervisor {
@@ -573,6 +631,11 @@ pub fn tick_once(
                         }
                     }
                 }
+                Err(HcError::Refused { kind: Some(ref kind), .. })
+                    if seat.role == SeatRole::Supervisor && kind == "not_found" =>
+                {
+                    report_stale_target(store, &actor, &proj, seat, max_seq);
+                }
                 refused => {
                     let outcome = match refused {
                         Err(HcError::Refused { kind: Some(ref kind), .. }) if kind == STATUS_MISMATCH => {
@@ -586,7 +649,7 @@ pub fn tick_once(
                         && backoff.escalate_once(&key)
                     {
                         // Recording a failed outcome writes one escalation to the supervisor.
-                        record_doorbell(store, &actor, &team_id, &seat.name, max_seq, outcome);
+                        record_doorbell(store, &actor, seat, max_seq, outcome);
                     }
                 }
             }

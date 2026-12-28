@@ -216,7 +216,13 @@ fn exec_team_op(conn: &Connection, team_id: &str, actor: &Actor, now: &str, op: 
     refuse_if_frozen(conn, team_id, &op)?;
     match op {
         Op::Init { .. } => Err(Error::validation("Init handled at top level")),
-        Op::Status => Ok(OpOutcome::simple(team_id, Some(team_id.to_string()), ReceiptData::TeamStatus(Box::new(build_team_projection(conn, team_id)?)))),
+        Op::Status => {
+            let proj = build_team_projection(conn, team_id)?;
+            let next = daemon::supervisor_warning(&proj);
+            let mut result = OpOutcome::simple(team_id, Some(team_id.to_string()), ReceiptData::TeamStatus(Box::new(proj)));
+            result.next = next;
+            Ok(result)
+        }
         op @ Op::SpawnPrepare { .. } => exec_spawn_prepare(conn, team_id, actor, now, op),
         Op::SpawnBindAddress { seat, dispatch_id, address, worktree_path, branch, resume_session } => {
             let s = resolve_seat(conn, team_id, &seat)?;
@@ -282,6 +288,12 @@ fn exec_team_op(conn: &Connection, team_id: &str, actor: &Actor, now: &str, op: 
             }
             conn.execute("UPDATE dispatches SET machine = ?1, terminal_address = ?2, updated_at = ?3 WHERE team_id = ?4 AND seat_id = ?5 AND state IN ('starting', 'ready', 'working')", params![addr_machine, addr_term, now, team_id, s.seat_id])?;
             let updated = resolve_seat(conn, team_id, &s.seat_id)?;
+            if updated.address != s.address || updated.agent != s.agent {
+                conn.execute(
+                    "UPDATE doorbell SET outcome = NULL, attempts = 0 WHERE team_id = ?1 AND seat_id = ?2 AND outcome = 'stale_target'",
+                    params![team_id, s.seat_id],
+                )?;
+            }
             Ok(OpOutcome::simple(team_id, Some(updated.seat_id.clone()), ReceiptData::Seat(Box::new(updated))))
         }
         Op::SeatRemove { seat } => {
@@ -353,7 +365,15 @@ fn exec_team_op(conn: &Connection, team_id: &str, actor: &Actor, now: &str, op: 
         Op::SeatRegister { seat, role, agent, address } => exec_seat_register(conn, team_id, now, &seat, role, agent.as_deref(), &address),
         Op::TaskReopen { task, spec } => exec_task_reopen(conn, team_id, actor, now, &task, &spec),
         Op::TaskLand { task_id, commit_sha, source_commit_sha, base_branch, pushed, gates } => exec_task_land(conn, team_id, actor, now, &task_id, &commit_sha, source_commit_sha.as_deref(), &base_branch, pushed, gates),
-        Op::DaemonRecordDoorbell { seat, rung_through_seq, outcome } => exec_daemon_record_doorbell(conn, team_id, now, &seat, rung_through_seq, outcome),
+        Op::DaemonRecordDoorbell { seat, expected_binding, rung_through_seq, outcome } => {
+            let target = resolve_seat(conn, team_id, &seat)?;
+            if let Some((address, agent)) = expected_binding
+                && (address != target.address || agent != target.agent)
+            {
+                return Err(Error::Validation(format!("doorbell target changed for seat '{seat}'")));
+            }
+            exec_daemon_record_doorbell(conn, team_id, now, &target, rung_through_seq, outcome)
+        }
         Op::DaemonEscalate { seat, dispatch_id, stop_reason, detail } => exec_daemon_escalate(conn, team_id, now, &seat, dispatch_id.as_deref(), &stop_reason, &detail),
     }
 }

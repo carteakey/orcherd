@@ -7,8 +7,7 @@
 //! dispatches, in-progress/review tasks, or pending gates.
 
 use crate::{
-    daemon::{Ring, ring_condition},
-    daemon_events::seat_agent_in_front,
+    daemon::{Ring, RingTarget, ring_condition, ring_target},
     worktree::ProjectConfigFile,
 };
 use chrono::{DateTime, Utc};
@@ -126,23 +125,14 @@ impl KeepaliveWatch {
             Some(m) if !terminal.contains('/') => format!("{m}/{terminal}"),
             _ => terminal.clone(),
         };
-        let record = listed_terminals.and_then(|terms| {
-            terms
-                .iter()
-                .find(|r| r.address == target_address || r.address == *terminal)
-        });
-        if listed_terminals.is_some() && record.is_none() {
+        let RingTarget::Ready(Some(record)) =
+            ring_target(supervisor, &target_address, listed_terminals, project_cfg)
+        else {
             self.last_activity.remove(&key);
             return false;
-        }
-        if let Some(rec) = record
-            && rec.foreground.is_some()
-            && !seat_agent_in_front(rec, supervisor, project_cfg)
-        {
-            return false;
-        }
+        };
 
-        let state = record.and_then(|r| r.status.as_ref()).map(|st| st.state);
+        let state = record.status.as_ref().map(|st| st.state);
         if state == Some(StatusState::Blocked) {
             return false;
         }

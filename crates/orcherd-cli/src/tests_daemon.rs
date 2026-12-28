@@ -417,9 +417,7 @@ fn seat_stop_and_release_validate_before_killing_and_kill_exact_resolved_termina
 }
 
 #[cfg(unix)]
-#[test]
-fn daemon_skips_stopped_and_dead_idle_seats_without_ringing_or_escalating() {
-    use crate::daemon::{RingBackoff, tick_once};
+fn with_empty_core(test: impl FnOnce(&orcherd_hc::Core, &std::sync::Mutex<Vec<String>>)) {
     use orcherd_hc::{
         Core, Endpoint, Method,
         frame::{Decoder, Kind, encode},
@@ -494,6 +492,20 @@ fn daemon_skips_stopped_and_dead_idle_seats_without_ringing_or_escalating() {
         session: "test".to_owned(),
     })
     .unwrap();
+    test(&core, &sent_calls);
+    drop(core);
+    server.join().unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn daemon_skips_stopped_and_dead_idle_seats_without_ringing_or_escalating() {
+    with_empty_core(check_stopped_seats);
+}
+
+#[cfg(unix)]
+fn check_stopped_seats(core: &orcherd_hc::Core, sent_calls: &std::sync::Mutex<Vec<String>>) {
+    use crate::daemon::{RingBackoff, tick_once};
     let mut store = Store::open_in_memory().unwrap();
     let human = Actor::Human { terminal: None };
     let team_id = store
@@ -551,7 +563,7 @@ fn daemon_skips_stopped_and_dead_idle_seats_without_ringing_or_escalating() {
         .unwrap();
 
     let mut backoff = RingBackoff::default();
-    let delivered = tick_once(&mut store, Some(&core), &mut backoff).unwrap();
+    let delivered = tick_once(&mut store, Some(core), &mut backoff).unwrap();
     assert_eq!(delivered, 0);
     assert!(
         sent_calls.lock().unwrap().is_empty(),
@@ -565,9 +577,6 @@ fn daemon_skips_stopped_and_dead_idle_seats_without_ringing_or_escalating() {
         .filter(|i| i.kind == InboxKind::Escalation)
         .collect();
     assert!(sup_escalations.is_empty(), "unexpected escalations: {sup_escalations:?}");
-
-    drop(core);
-    let _ = server.join();
 }
 
 #[test]
@@ -892,4 +901,87 @@ fn a_seat_rebound_to_another_agents_terminal_is_rung_after_rebind_records_that_a
     };
     assert_eq!(rebound.agent, "antigravity");
     assert!(ring(&mut store), "after rebind records antigravity, the supervisor is rung");
+}
+
+#[cfg(unix)]
+#[test]
+fn supervisor_turnover_preserves_mail_and_rejects_late_delivery() {
+    use crate::daemon::{RingBackoff, RingTarget, ring_target, tick_once};
+    use orcherd_core::DoorbellOutcome;
+
+    let mut store = Store::open_in_memory().unwrap();
+    let human = Actor::Human { terminal: None };
+    let tmp = TempDir::new().unwrap();
+    let team = store.apply(&human, RequestEnvelope::new(Op::Init {
+        name: "turnover".into(),
+        template: Some(TemplateKind::Small),
+        goal: None,
+        workspace_root: tmp.path().display().to_string(),
+        bootstrap_symlinks: vec![],
+        bootstrap_copies: vec![],
+    })).unwrap().team_id;
+    let apply = |store: &mut Store, op| {
+        store.apply(&human, RequestEnvelope::new(op).with_team(&team)).unwrap()
+    };
+    let bind = |id: &str| Op::SeatRebind {
+        seat: "super".into(),
+        address: Address::Core { machine: None, terminal: id.into() },
+        agent: Some("antigravity".into()),
+    };
+    let ReceiptData::Seat(old) = apply(&mut store, bind("t1")).data else { panic!() };
+    for subject in ["first", "second"] {
+        apply(&mut store, Op::Send {
+            to: "super".into(), subject: subject.into(), body: "private".into(),
+        });
+    }
+
+    let target = |terms| ring_target(&old, "t1", terms, None);
+    assert!(matches!(target(None), RingTarget::Retry));
+    let shell = [make_terminal("t1", Some("bash"), StatusState::Idle)];
+    assert!(matches!(target(Some(&shell)), RingTarget::StaleSupervisor));
+    let local = [make_terminal("t1", Some("antigravity"), StatusState::Idle)];
+    assert!(matches!(
+        ring_target(&old, "remote/t1", Some(&local), None),
+        RingTarget::StaleSupervisor
+    ));
+
+    with_empty_core(|core, sends| {
+        for _ in 0..2 {
+            assert_eq!(tick_once(&mut store, Some(core), &mut RingBackoff::default()).unwrap(), 0);
+        }
+        assert!(sends.lock().unwrap().is_empty());
+    });
+    let status = apply(&mut store, Op::Status);
+    assert!(crate::output::format_receipt(&status, false).contains("WARNING: supervisor super"));
+    assert!(crate::output::format_receipt(&status, true).contains("seat rebind super"));
+    let ReceiptData::TeamStatus(proj) = status.data else { panic!() };
+    let bell = proj.doorbells.iter().find(|d| d.seat_id == old.seat_id).unwrap();
+    assert_eq!(bell.outcome, Some(DoorbellOutcome::StaleTarget));
+    assert_eq!((bell.attempts, bell.rung_through_seq), (1, 0));
+    let pending = store.list_undelivered_inbox(&team, "super").unwrap();
+    assert_eq!(pending.len(), 2);
+
+    apply(&mut store, bind("t2"));
+    for outcome in [DoorbellOutcome::Confirmed, DoorbellOutcome::StaleTarget] {
+        let late = Op::DaemonRecordDoorbell {
+            seat: old.seat_id.clone(),
+            expected_binding: Some((old.address.clone(), old.agent.clone())),
+            rung_through_seq: pending[1].seq,
+            outcome,
+        };
+        assert!(store.apply(&human, RequestEnvelope::new(late).with_team(&team)).is_err());
+    }
+    assert!(apply(&mut store, Op::Status).next.is_none());
+    assert_eq!(store.list_undelivered_inbox(&team, "super").unwrap(), pending);
+    assert!(ring_seat_if_no_daemon_with(
+        &mut store, tmp.path(), &team, "super",
+        || Some(vec![make_terminal("t2", Some("antigravity"), StatusState::Idle)]),
+        |send| {
+            assert_eq!(send.terminal, "t2");
+            assert!(!send.text.contains("private"));
+            Ok(Sent { started: Some(true), status: None, turn: 1 })
+        },
+    ).unwrap());
+    assert!(store.list_undelivered_inbox(&team, "super").unwrap().is_empty());
+    assert_eq!(store.team_projection(&team).unwrap().unread_counts["super"], 2);
 }

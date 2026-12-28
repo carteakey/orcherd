@@ -553,6 +553,7 @@ pub enum DoorbellOutcome {
     StatusMismatch,
     Blocked,
     Unreachable,
+    StaleTarget,
     Stalled,
 }
 
@@ -562,6 +563,7 @@ impl_str_enum!(DoorbellOutcome, "doorbell outcome",
     StatusMismatch => "status_mismatch",
     Blocked => "blocked",
     Unreachable => "unreachable",
+    StaleTarget => "stale_target",
     Stalled => "stalled",
 );
 

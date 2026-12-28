@@ -409,6 +409,8 @@ The daemon connects to `herdr-core` (`orcherd_hc::Core`) and subscribes to `even
 
 2. **Turn-Gated Doorbell Send**:
    - Verify the agent is still the foreground program (`reply::agent_in_front`).
+   - For a supervisor, require the exact machine-qualified terminal and a match for its configured agent. If the list RPC fails, wait for another observation. A missing or mismatched terminal or a send refused with `not_found` records `stale_target` once while delivery is pending. The daemon logs a warning and `status` includes recovery instructions in `next` while mail is unread. No self-escalation or automatic rebind occurs.
+   - Check the observed address and agent again inside the transaction recording each doorbell result. A concurrent binding change invalidates the result. An explicit rebind to a different address or agent clears the stale warning and preserves the inbox and delivery cursor.
    - Decide from the seat's live `hc` status. `hc send --if` takes only `idle` or `working`, and some harnesses (agy) end a turn as `done` and stay there, so gating on `idle` alone never rang them (#12):
      - `working` -> don't ring; the turn's end (an `idle` or `done` event) triggers the next tick.
      - `idle` -> `terminal.send { only_if: Some("idle"), force: false }`, so the core re-checks as it types.

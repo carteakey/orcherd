@@ -251,6 +251,9 @@ pub enum Op {
     },
     Unfreeze,
     DaemonRecordDoorbell {
+        /// Address and agent observed before the terminal RPC. Older envelopes omit this.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expected_binding: Option<(Address, String)>,
         seat: String,
         rung_through_seq: i64,
         outcome: DoorbellOutcome,

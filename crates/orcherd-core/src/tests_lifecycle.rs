@@ -433,6 +433,7 @@ fn stopped_seat_with_none_address_never_raises_doorbell_escalation() {
         .apply(
             &human(),
             RequestEnvelope::new(Op::DaemonRecordDoorbell {
+                expected_binding: None,
                 seat: "worker1".to_string(),
                 rung_through_seq: 1,
                 outcome: DoorbellOutcome::Unreachable,
@@ -464,6 +465,7 @@ fn stopped_seat_with_none_address_never_raises_doorbell_escalation() {
         .apply(
             &human(),
             RequestEnvelope::new(Op::DaemonRecordDoorbell {
+                expected_binding: None,
                 seat: "worker1".to_string(),
                 rung_through_seq: 1,
                 outcome: DoorbellOutcome::Unreachable,
